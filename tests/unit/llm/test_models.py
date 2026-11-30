@@ -16,18 +16,70 @@ from gemini_cli.llm.models import (
     get_fallback,
     get_model,
     list_models,
+    resolve_model,
 )
 
 
-def test_registry_contains_flash_and_pro() -> None:
-    flash = get_model("gemini-2.5-flash")
-    pro = get_model("gemini-2.5-pro")
+def test_registry_contains_current_models() -> None:
+    current = {
+        "gemini-4-argon",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-lite",
+    }
 
-    assert flash.tier is ModelTier.FLASH
-    assert pro.tier is ModelTier.PRO
-    assert flash.context_window > 0
-    assert flash.max_output_tokens > 0
-    assert flash.description
+    assert current <= set(MODEL_REGISTRY)
+    for name in current:
+        model = get_model(name)
+        assert model.context_window == 1_048_576
+        assert model.max_output_tokens == 65_536
+        assert model.display_name
+        assert model.description
+
+
+def test_registry_covers_every_tier() -> None:
+    assert get_model("gemini-4-argon").tier is ModelTier.PRO
+    assert get_model("gemini-3.8-flash").tier is ModelTier.FLASH
+    assert get_model("gemini-3.5-flash-lite").tier is ModelTier.FLASH_LITE
+    assert get_model("gemma-4-31b-it").tier is ModelTier.GEMMA
+
+
+def test_registry_contains_gemma_models() -> None:
+    for name in ("gemma-4-31b-it", "gemma-4-26b-a4b-it"):
+        model = get_model(name)
+        assert model.tier is ModelTier.GEMMA
+        assert model.context_window == 131_072
+        assert model.max_output_tokens == 8_192
+        assert model.fallback is None
+
+
+def test_resolve_model_returns_registered_metadata() -> None:
+    assert resolve_model("gemini-4-argon") is MODEL_REGISTRY["gemini-4-argon"]
+
+
+def test_resolve_model_accepts_custom_model() -> None:
+    model = resolve_model("my-custom-model")
+
+    assert model.name == "my-custom-model"
+    assert model.tier is ModelTier.FLASH
+    assert model.context_window == 1_048_576
+    assert model.max_output_tokens == 65_536
+    assert model.fallback is None
+
+
+@pytest.mark.parametrize("name", ["", " ", "gemini 4", "gemini\n4"])
+def test_resolve_model_rejects_invalid_names(name: str) -> None:
+    with pytest.raises(UnknownModelError):
+        resolve_model(name)
 
 
 def test_unknown_model_raises_with_available_names() -> None:
@@ -36,18 +88,31 @@ def test_unknown_model_raises_with_available_names() -> None:
 
     message = str(excinfo.value)
     assert "gemini-3.0-ultra" in message
-    assert "gemini-2.5-flash" in message
+    assert "gemini-3.8-flash" in message
 
 
 def test_pro_falls_back_to_flash() -> None:
-    fallback = get_fallback("gemini-2.5-pro")
+    fallback = get_fallback("gemini-3.1-pro-preview")
 
     assert fallback is not None
-    assert fallback.name == "gemini-2.5-flash"
+    assert fallback.name == "gemini-3.8-flash"
 
 
-def test_flash_has_no_fallback() -> None:
-    assert get_fallback("gemini-2.5-flash") is None
+def test_flagship_falls_back_to_flash() -> None:
+    fallback = get_fallback("gemini-4-argon")
+
+    assert fallback is not None
+    assert fallback.name == "gemini-3.8-flash"
+
+
+def test_lite_model_has_no_fallback() -> None:
+    assert get_fallback("gemini-3.1-flash-lite") is None
+
+
+def test_legacy_models_remain_available() -> None:
+    assert get_model("gemini-2.5-flash").fallback == "gemini-3.5-flash-lite"
+    assert get_model("gemini-2.5-pro").fallback == "gemini-3.8-flash"
+    assert get_model("gemini-2.5-flash-lite").fallback == "gemini-3.5-flash-lite"
 
 
 def test_unknown_model_fallback_raises() -> None:
@@ -116,3 +181,92 @@ def test_tool_definition_defaults() -> None:
 def test_tool_definition_rejects_missing_name(payload: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="name"):
         ToolDefinition.from_export(payload)
+
+
+def test_reasoning_models_expose_thinking_levels() -> None:
+    for name in (
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+    ):
+        model = get_model(name)
+        assert model.supports_thinking_level
+        assert "low" in model.thinking_levels
+        assert "minimal" in model.thinking_levels
+
+
+def test_gemini_31_pro_does_not_support_minimal_thinking() -> None:
+    model = get_model("gemini-3.1-pro-preview")
+
+    assert model.supports_thinking_level
+    assert "minimal" not in model.thinking_levels
+    assert {"low", "medium", "high"} <= model.thinking_levels
+
+
+def test_non_reasoning_models_have_no_thinking_levels() -> None:
+    for name in ("gemini-2.5-pro", "gemini-2.5-flash", "gemma-4-31b-it"):
+        assert get_model(name).supports_thinking_level is False
+
+
+def test_custom_models_have_no_thinking_levels() -> None:
+    model = resolve_model("my-custom-model")
+
+    assert model.supports_thinking_level is False
+    assert model.thinking_levels == frozenset()
+
+
+def test_supports_thinking_level_checks_the_specific_level() -> None:
+    assert models.supports_thinking_level("gemini-3.8-flash") is True
+    assert models.supports_thinking_level("gemini-3.8-flash", "minimal") is True
+    assert models.supports_thinking_level("gemini-3.1-pro-preview", "minimal") is False
+    assert models.supports_thinking_level("gemini-2.5-flash", "high") is False
+
+
+def test_thinking_display_falls_back_to_na() -> None:
+    assert models.thinking_display("gemini-3.8-flash", "high") == "high"
+    assert models.thinking_display("gemini-3.8-flash", "auto") == "auto"
+    assert models.thinking_display("gemini-3.1-pro-preview", "minimal") == "n/a"
+    assert models.thinking_display("gemini-2.5-flash", "high") == "n/a"
+
+
+def test_sampling_capability_matches_model_generation() -> None:
+    for name in (
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+    ):
+        assert get_model(name).supports_sampling_params is False
+
+    for name in (
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemma-4-31b-it",
+        "gemma-4-26b-a4b-it",
+    ):
+        assert get_model(name).supports_sampling_params is True
+
+
+def test_custom_models_have_no_sampling_capability() -> None:
+    assert resolve_model("my-custom-model").supports_sampling_params is False
+
+
+def test_sampling_helper_matches_registry() -> None:
+    assert models.supports_sampling_params("gemini-3.5-flash") is True
+    assert models.supports_sampling_params("gemini-3.8-flash") is False
+    assert models.supports_sampling_params("my-custom-model") is False
+
+
+def test_sampling_warning_is_only_on_provider_cautioned_models() -> None:
+    assert models.sampling_warning_for("gemini-3.1-pro-preview")
+    assert models.sampling_warning_for("gemini-3-flash-preview")
+    assert models.sampling_warning_for("gemini-3.1-flash-lite")
+    assert models.sampling_warning_for("gemini-3.5-flash") is None
+    assert models.sampling_warning_for("gemini-3.8-flash") is None

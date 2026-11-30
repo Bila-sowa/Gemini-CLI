@@ -9,6 +9,12 @@ from gemini_cli.llm.client import (
     ToolCallRequest,
     UsageInfo,
 )
+from gemini_cli.llm.generation import (
+    ROLE_GENERATION_PROFILES,
+    GenerationProfile,
+    get_generation_profile,
+    role_has_weights,
+)
 from gemini_cli.llm.models import (
     MODEL_REGISTRY,
     ModelInfo,
@@ -18,12 +24,19 @@ from gemini_cli.llm.models import (
     get_fallback,
     get_model,
     list_models,
+    resolve_model,
+    sampling_warning_for,
+    supports_sampling_params,
+    supports_thinking_level,
+    thinking_display,
 )
 from gemini_cli.llm.retry import RetryPolicy, with_retry
 
 __all__ = [
     "MODEL_REGISTRY",
+    "ROLE_GENERATION_PROFILES",
     "GeminiClient",
+    "GenerationProfile",
     "LLMError",
     "Message",
     "ModelInfo",
@@ -36,7 +49,14 @@ __all__ = [
     "UnknownModelError",
     "UsageInfo",
     "get_fallback",
+    "get_generation_profile",
     "get_model",
     "list_models",
+    "resolve_model",
+    "role_has_weights",
+    "sampling_warning_for",
+    "supports_sampling_params",
+    "supports_thinking_level",
+    "thinking_display",
     "with_retry",
 ]
