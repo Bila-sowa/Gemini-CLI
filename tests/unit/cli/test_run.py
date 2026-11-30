@@ -88,12 +88,14 @@ def install_runtime(
         *,
         model: str | None = None,
         role: str | None = None,
+        thinking: str | None = None,
         approval_callback: object = None,
     ) -> FakeRuntime:
         del settings
         if captured is not None:
             captured["model"] = model
             captured["role"] = role
+            captured["thinking"] = thinking
             captured["approval_callback"] = approval_callback
         return runtime
 
@@ -129,12 +131,22 @@ def test_run_forwards_model_and_role(monkeypatch: pytest.MonkeyPatch) -> None:
 
     result = runner.invoke(
         app,
-        ["run", "hi", "--model", "gemini-2.5-pro", "--role", "code"],
+        [
+            "run",
+            "hi",
+            "--model",
+            "gemini-2.5-pro",
+            "--role",
+            "code",
+            "--thinking",
+            "high",
+        ],
     )
 
     assert result.exit_code == 0
     assert captured["model"] == "gemini-2.5-pro"
     assert captured["role"] == "code"
+    assert captured["thinking"] == "high"
 
 
 def test_run_ignores_tool_events(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -231,3 +243,23 @@ def test_run_reports_authentication_error(
     result = runner.invoke(app, ["run", "hi"])
 
     assert result.exit_code == 1
+
+
+def test_run_rejects_an_invalid_thinking_level() -> None:
+    result = runner.invoke(app, ["run", "hi", "--thinking", "maximum"])
+
+    assert result.exit_code == 1
+    assert "Unknown thinking level" in result.stderr
+
+
+def test_run_warns_when_thinking_is_unsupported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = FakeRuntime([AgentEvent(AgentEventType.DONE)])
+    runtime.settings = runtime.settings.model_copy(update={"thinking_level": "high"})
+    install_runtime(monkeypatch, runtime)
+
+    result = runner.invoke(app, ["run", "hi", "--thinking", "high"])
+
+    assert result.exit_code == 0
+    assert "does not support thinking level" in result.stderr

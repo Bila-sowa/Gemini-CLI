@@ -151,10 +151,16 @@ async def test_build_runtime_applies_model_and_role_overrides(
     )
 
     settings = Settings(_env_file=None, allowed_roots=[tmp_path])
-    runtime = await build_runtime(settings, model="gemini-2.5-pro", role="code")
+    runtime = await build_runtime(
+        settings,
+        model="gemini-2.5-pro",
+        role="code",
+        thinking="high",
+    )
     try:
         assert runtime.settings.model == "gemini-2.5-pro"
         assert runtime.settings.role == "code"
+        assert runtime.settings.thinking_level == "high"
         assert runtime.settings.allowed_roots == [tmp_path]
     finally:
         runtime.close()
@@ -211,11 +217,13 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
         *,
         model: str | None = None,
         role: str | None = None,
+        thinking: str | None = None,
         approval_callback: object = None,
     ) -> FakeRuntime:
         del settings
         captured["model"] = model
         captured["role"] = role
+        captured["thinking"] = thinking
         captured["approval"] = approval_callback
         return FakeRuntime()
 
@@ -234,7 +242,15 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
 
     result = runner.invoke(
         app,
-        ["chat", "--model", "gemini-2.5-pro", "--role", "code"],
+        [
+            "chat",
+            "--model",
+            "gemini-2.5-pro",
+            "--role",
+            "code",
+            "--thinking",
+            "high",
+        ],
     )
 
     assert result.exit_code == 0
@@ -242,6 +258,7 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
     assert closed == [True]
     assert captured["model"] == "gemini-2.5-pro"
     assert captured["role"] == "code"
+    assert captured["thinking"] == "high"
     assert isinstance(captured["approval"], ConsoleApprovalCallback)
 
 
@@ -426,6 +443,7 @@ def test_config_show_redacts_api_key(
     assert "api_key: set" in result.stdout
     assert "top-secret" not in result.stdout
     assert "model: gemini-3.8-flash" in result.stdout
+    assert "thinking_level: auto" in result.stdout
     assert "theme: dark" in result.stdout
 
 
@@ -494,6 +512,19 @@ def test_config_set_preserves_existing_keys(
     document = tomllib.loads((tmp_path / ".gemini-cli.toml").read_text())
     assert document["model"] == "gemini-2.5-pro"
     assert document["telemetry_enabled"] is True
+
+
+def test_config_set_writes_thinking_level(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["config", "set", "thinking_level", "high"])
+
+    assert result.exit_code == 0
+    document = tomllib.loads((tmp_path / ".gemini-cli.toml").read_text())
+    assert document["thinking_level"] == "high"
 
 
 def test_config_set_writes_global_file(
@@ -703,3 +734,11 @@ def test_use_tui_requires_both_streams(
     monkeypatch.setattr("gemini_cli.cli.commands.chat.sys.stdout", FakeStream(True))
     monkeypatch.setattr("gemini_cli.cli.commands.chat.sys.stdin", FakeStream(False))
     assert _use_tui(False) is False
+
+
+def test_chat_rejects_an_invalid_thinking_level() -> None:
+    result = runner.invoke(app, ["chat", "--thinking", "maximum"])
+
+    assert result.exit_code == 1
+    assert "Unknown thinking level" in result.stderr
+    assert "Did you mean 'medium'?" in result.stderr

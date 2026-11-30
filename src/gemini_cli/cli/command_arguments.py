@@ -5,7 +5,11 @@ from __future__ import annotations
 import difflib
 from collections.abc import Sequence
 
-from gemini_cli.config.defaults import AVAILABLE_ROLES, AVAILABLE_THEMES
+from gemini_cli.config.defaults import (
+    AVAILABLE_ROLES,
+    AVAILABLE_THEMES,
+    AVAILABLE_THINKING_LEVELS,
+)
 from gemini_cli.llm import MODEL_REGISTRY
 
 
@@ -67,6 +71,29 @@ def parse_role_argument(raw: str) -> str:
     raise CommandArgumentError(msg)
 
 
+def parse_thinking_argument(raw: str) -> str:
+    """Validate a thinking level against the configured choices."""
+    candidate = raw.strip().lower()
+    if not candidate:
+        msg = "Thinking level cannot be empty."
+        raise CommandArgumentError(msg)
+
+    if candidate in AVAILABLE_THINKING_LEVELS:
+        return candidate
+
+    suggestion = _suggest(candidate, AVAILABLE_THINKING_LEVELS)
+    available = ", ".join(AVAILABLE_THINKING_LEVELS)
+    if suggestion is not None:
+        msg = (
+            f"Unknown thinking level '{raw.strip()}'. "
+            f"Did you mean '{suggestion}'? Available: {available}."
+        )
+        raise CommandArgumentError(msg)
+
+    msg = f"Unknown thinking level '{raw.strip()}'. Available: {available}."
+    raise CommandArgumentError(msg)
+
+
 def parse_theme_argument(raw: str) -> str:
     """Validate a theme name against the available palettes."""
     candidate = raw.strip().lower()
@@ -95,4 +122,5 @@ __all__ = [
     "parse_model_argument",
     "parse_role_argument",
     "parse_theme_argument",
+    "parse_thinking_argument",
 ]

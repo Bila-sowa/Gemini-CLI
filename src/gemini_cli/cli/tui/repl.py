@@ -20,6 +20,7 @@ from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
     parse_model_argument,
     parse_role_argument,
+    parse_thinking_argument,
 )
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.slash_commands import (
@@ -37,11 +38,21 @@ from gemini_cli.cli.slash_commands import (
     resolve_command_name,
 )
 from gemini_cli.cli.waiting import ModelWaitTracker, RichWaitIndicator
-from gemini_cli.config.defaults import AVAILABLE_ROLES, AVAILABLE_THEMES
+from gemini_cli.config.defaults import (
+    AUTO_THINKING_LEVEL,
+    AVAILABLE_ROLES,
+    AVAILABLE_THEMES,
+    AVAILABLE_THINKING_LEVELS,
+)
 from gemini_cli.config.env_file import EnvFileError, set_env_value
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
-from gemini_cli.llm import MODEL_REGISTRY, UnknownModelError
+from gemini_cli.llm import (
+    MODEL_REGISTRY,
+    UnknownModelError,
+    supports_thinking_level,
+    thinking_display,
+)
 from gemini_cli.llm.prompts import PromptError
 from gemini_cli.sandbox.approval import ApprovalDecision
 
@@ -62,6 +73,14 @@ THEME_DESCRIPTIONS: dict[str, str] = {
     "light": "Light palette for bright environments.",
 }
 
+THINKING_DESCRIPTIONS: dict[str, str] = {
+    "auto": "Use the model's default thinking depth.",
+    "minimal": "Very little thinking; lowest latency.",
+    "low": "Faster, cheaper reasoning for simple tasks.",
+    "medium": "Balanced reasoning for everyday work.",
+    "high": "Deeper reasoning for complex tasks.",
+}
+
 
 @dataclass(frozen=True)
 class MenuOption:
@@ -80,6 +99,7 @@ class ReplOutcome:
     exit_requested: bool = False
     model: str | None = None
     role: str | None = None
+    thinking: str | None = None
 
 
 AUTH_OPTIONS: tuple[MenuOption, ...] = (
@@ -117,6 +137,18 @@ def theme_options() -> tuple[MenuOption, ...]:
             description=THEME_DESCRIPTIONS.get(theme, ""),
         )
         for theme in AVAILABLE_THEMES
+    )
+
+
+def thinking_options() -> tuple[MenuOption, ...]:
+    """Selection entries for every available thinking level."""
+    return tuple(
+        MenuOption(
+            value=level,
+            label=level.capitalize(),
+            description=THINKING_DESCRIPTIONS.get(level, ""),
+        )
+        for level in AVAILABLE_THINKING_LEVELS
     )
 
 
@@ -183,9 +215,12 @@ async def run_repl(
     write = output if output is not None else _echo
 
     settings = runtime.settings
+    thinking = thinking_display(settings.model, settings.thinking_level)
     write(
-        f"GEMINI CLI v{__version__}  model: {settings.model}  role: {settings.role}\n\n"
+        f"GEMINI CLI v{__version__} • model: {settings.model} • "
+        f"role: {settings.role} • thinking: {thinking}\n\n"
     )
+    _warn_if_thinking_unavailable(settings.model, settings.thinking_level, write)
     session = Session(model=settings.model, role=settings.role)
 
     try:
@@ -213,11 +248,16 @@ async def run_repl(
                 if outcome.exit_requested:
                     return
                 session = outcome.session
-                if outcome.model is not None or outcome.role is not None:
+                if (
+                    outcome.model is not None
+                    or outcome.role is not None
+                    or outcome.thinking is not None
+                ):
                     replacement = await _rebuild_runtime(
                         runtime,
                         model=outcome.model,
                         role=outcome.role,
+                        thinking=outcome.thinking,
                         read=read,
                         write=write,
                     )
@@ -232,6 +272,22 @@ async def run_repl(
                     if outcome.role is not None:
                         _persist_choice("GEMINI_ROLE", outcome.role, write)
                         write(f"Role: {runtime.settings.role}\n")
+                    if outcome.thinking is not None:
+                        _persist_choice(
+                            "GEMINI_THINKING_LEVEL",
+                            outcome.thinking,
+                            write,
+                        )
+                        display = thinking_display(
+                            runtime.settings.model,
+                            runtime.settings.thinking_level,
+                        )
+                        write(f"Thinking: {display}\n")
+                    _warn_if_thinking_unavailable(
+                        runtime.settings.model,
+                        runtime.settings.thinking_level,
+                        write,
+                    )
                 continue
 
             write(f"User: {message}\n")
@@ -312,6 +368,19 @@ def _handle_slash(
                     "/role needs the full-screen UI for the menu. "
                     "Use /role <role> in line mode.\n"
                 )
+        case CommandAction.THINKING:
+            if resolution.argument:
+                try:
+                    value = parse_thinking_argument(resolution.argument)
+                except CommandArgumentError as exc:
+                    write(f"Error: {exc}\n")
+                else:
+                    return ReplOutcome(session, thinking=value)
+            else:
+                write(
+                    "/thinking needs the full-screen UI for the menu. "
+                    "Use /thinking <level> in line mode.\n"
+                )
         case CommandAction.THEME:
             write(
                 "Theme selection needs the full-screen UI. "
@@ -332,6 +401,7 @@ async def _rebuild_runtime(
     *,
     model: str | None,
     role: str | None,
+    thinking: str | None,
     read: Callable[[str], str],
     write: Callable[[str], None],
 ) -> CliRuntime | None:
@@ -341,6 +411,7 @@ async def _rebuild_runtime(
             runtime.settings,
             model=model,
             role=role,
+            thinking=thinking,
             approval_callback=ConsoleApprovalCallback(input_func=read),
         )
     except (
@@ -356,12 +427,32 @@ async def _rebuild_runtime(
     return replacement
 
 
+def _warn_if_thinking_unavailable(
+    model: str,
+    level: str,
+    write: Callable[[str], None],
+) -> None:
+    """Explain why the selected thinking level has no effect."""
+    if level == AUTO_THINKING_LEVEL or supports_thinking_level(model, level):
+        return
+    if not supports_thinking_level(model):
+        write(
+            f"Model {model} does not support thinking levels; "
+            "the setting is saved but has no effect.\n"
+        )
+    else:
+        write(
+            f"Thinking level '{level}' is not supported by model {model}; "
+            "the setting is saved but has no effect.\n"
+        )
+
+
 def _persist_choice(
     key: str,
     value: str,
     write: Callable[[str], None],
 ) -> None:
-    """Save a model or role choice in the project ``.env`` file."""
+    """Save a model, role, or thinking choice in the project ``.env`` file."""
     path = Path.cwd() / ".env"
     try:
         set_env_value(path, key, value)
@@ -420,4 +511,5 @@ __all__ = [
     "role_options",
     "run_repl",
     "theme_options",
+    "thinking_options",
 ]

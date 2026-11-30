@@ -181,3 +181,50 @@ def test_tool_definition_defaults() -> None:
 def test_tool_definition_rejects_missing_name(payload: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="name"):
         ToolDefinition.from_export(payload)
+
+
+def test_reasoning_models_expose_thinking_levels() -> None:
+    for name in (
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+    ):
+        model = get_model(name)
+        assert model.supports_thinking_level
+        assert "low" in model.thinking_levels
+        assert "minimal" in model.thinking_levels
+
+
+def test_gemini_31_pro_does_not_support_minimal_thinking() -> None:
+    model = get_model("gemini-3.1-pro-preview")
+
+    assert model.supports_thinking_level
+    assert "minimal" not in model.thinking_levels
+    assert {"low", "medium", "high"} <= model.thinking_levels
+
+
+def test_non_reasoning_models_have_no_thinking_levels() -> None:
+    for name in ("gemini-2.5-pro", "gemini-2.5-flash", "gemma-4-31b-it"):
+        assert get_model(name).supports_thinking_level is False
+
+
+def test_custom_models_have_no_thinking_levels() -> None:
+    model = resolve_model("my-custom-model")
+
+    assert model.supports_thinking_level is False
+    assert model.thinking_levels == frozenset()
+
+
+def test_supports_thinking_level_checks_the_specific_level() -> None:
+    assert models.supports_thinking_level("gemini-3.8-flash") is True
+    assert models.supports_thinking_level("gemini-3.8-flash", "minimal") is True
+    assert models.supports_thinking_level("gemini-3.1-pro-preview", "minimal") is False
+    assert models.supports_thinking_level("gemini-2.5-flash", "high") is False
+
+
+def test_thinking_display_falls_back_to_na() -> None:
+    assert models.thinking_display("gemini-3.8-flash", "high") == "high"
+    assert models.thinking_display("gemini-3.8-flash", "auto") == "auto"
+    assert models.thinking_display("gemini-3.1-pro-preview", "minimal") == "n/a"
+    assert models.thinking_display("gemini-2.5-flash", "high") == "n/a"

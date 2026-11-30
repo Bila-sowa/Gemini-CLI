@@ -5,8 +5,10 @@ from __future__ import annotations
 import pytest
 
 from gemini_cli.config.defaults import (
+    AUTO_THINKING_LEVEL,
     AVAILABLE_ROLES,
     AVAILABLE_THEMES,
+    AVAILABLE_THINKING_LEVELS,
     DEFAULT_ALLOWED_EXTENSIONS,
     DEFAULT_MAX_AGENT_ITERATIONS,
     DEFAULT_MAX_FILE_SIZE_BYTES,
@@ -21,6 +23,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_SHELL_TIMEOUT_SECONDS,
     DEFAULT_TELEMETRY_ENABLED,
     DEFAULT_THEME_NAME,
+    DEFAULT_THINKING_LEVEL,
     GLOBAL_CONFIG_DIR_NAME,
     GLOBAL_CONFIG_FILE_NAME,
     PROJECT_CONFIG_FILE_NAME,
@@ -78,6 +81,16 @@ def test_roles_are_valid() -> None:
     assert len(set(AVAILABLE_ROLES)) == len(AVAILABLE_ROLES)
     assert all(role == role.lower() for role in AVAILABLE_ROLES)
     assert DEFAULT_ROLE in AVAILABLE_ROLES
+
+
+def test_thinking_levels_are_valid() -> None:
+    """Thinking levels are unique, lowercase, and include the default."""
+    assert isinstance(AVAILABLE_THINKING_LEVELS, tuple)
+    assert AVAILABLE_THINKING_LEVELS
+    assert len(set(AVAILABLE_THINKING_LEVELS)) == len(AVAILABLE_THINKING_LEVELS)
+    assert all(level == level.lower() for level in AVAILABLE_THINKING_LEVELS)
+    assert AUTO_THINKING_LEVEL in AVAILABLE_THINKING_LEVELS
+    assert DEFAULT_THINKING_LEVEL == AUTO_THINKING_LEVEL
 
 
 def test_themes_are_valid() -> None:

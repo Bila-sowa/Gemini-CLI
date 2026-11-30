@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from gemini_cli.config.defaults import AUTO_THINKING_LEVEL, THINKING_LEVELS
+
 logger = logging.getLogger(__name__)
 
 # Conservative metadata for a model that is configured by hand but absent from
@@ -15,6 +17,12 @@ logger = logging.getLogger(__name__)
 # custom model is never rejected locally for being too small.
 CUSTOM_MODEL_CONTEXT_WINDOW = 1_048_576
 CUSTOM_MODEL_MAX_OUTPUT_TOKENS = 65_536
+
+# Thinking levels supported by the Gemini 3/4 families. Gemini 3.1 Pro does not
+# expose ``minimal``; the other reasoning models in the registry accept all of
+# them. Models with no thinking levels ignore the setting entirely.
+_ALL_THINKING_LEVELS = frozenset(THINKING_LEVELS)
+_PRO_THINKING_LEVELS = frozenset({"low", "medium", "high"})
 
 # Custom models are resolved for every request; warn once per name so an
 # unsupported hand-written value is visible without flooding the log.
@@ -41,6 +49,12 @@ class ModelInfo:
     max_output_tokens: int
     description: str
     fallback: str | None = None
+    thinking_levels: frozenset[str] = field(default_factory=frozenset)
+
+    @property
+    def supports_thinking_level(self) -> bool:
+        """Return whether the model exposes controllable thinking levels."""
+        return bool(self.thinking_levels)
 
 
 # Registry of known text models, newest first. ``fallback`` points to another
@@ -61,6 +75,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
             "Flagship reasoning for complex engineering, science, and long agent runs."
         ),
         fallback="gemini-3.8-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-4-carbon": ModelInfo(
         name="gemini-4-carbon",
@@ -72,6 +87,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
             "Balanced Gemini 4 Pro model for agentic coding and long-context workflows."
         ),
         fallback="gemini-4-hydrogen",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-4-neon": ModelInfo(
         name="gemini-4-neon",
@@ -83,6 +99,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
             "Fast Gemini 4 Pro model for high-throughput agents and precise tool use."
         ),
         fallback="gemini-4-hydrogen",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-4-hydrogen": ModelInfo(
         name="gemini-4-hydrogen",
@@ -94,6 +111,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
             "Efficient Gemini 4 Flash model for everyday agent tasks and subagents."
         ),
         fallback="gemini-3.8-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemma-4-31b-it": ModelInfo(
         name="gemma-4-31b-it",
@@ -124,6 +142,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
             "autonomous agents."
         ),
         fallback="gemini-3.6-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.7-flash": ModelInfo(
         name="gemini-3.7-flash",
@@ -133,6 +152,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description=("Previous Flash generation for reliable everyday agent tasks."),
         fallback="gemini-3.8-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.6-flash": ModelInfo(
         name="gemini-3.6-flash",
@@ -142,6 +162,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Previous-generation Flash for agentic coding and everyday tasks.",
         fallback="gemini-3.5-flash-lite",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.5-flash": ModelInfo(
         name="gemini-3.5-flash",
@@ -151,6 +172,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Older Flash generation for general assistant and tool tasks.",
         fallback="gemini-3.6-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.5-flash-lite": ModelInfo(
         name="gemini-3.5-flash-lite",
@@ -160,6 +182,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Fast, low-cost 3.5 model for high-throughput and subagent tasks.",
         fallback="gemini-3.1-flash-lite",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.1-flash-lite": ModelInfo(
         name="gemini-3.1-flash-lite",
@@ -168,6 +191,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         context_window=1_048_576,
         max_output_tokens=65_536,
         description="Low-latency 3.1 model for high-frequency lightweight tasks.",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-3.1-pro-preview": ModelInfo(
         name="gemini-3.1-pro-preview",
@@ -177,6 +201,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Preview Pro for precise tool use and multi-step workflows.",
         fallback="gemini-3.8-flash",
+        thinking_levels=_PRO_THINKING_LEVELS,
     ),
     "gemini-3-flash-preview": ModelInfo(
         name="gemini-3-flash-preview",
@@ -186,6 +211,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Preview Flash with strong multimodal and agentic coding skills.",
         fallback="gemini-3.8-flash",
+        thinking_levels=_ALL_THINKING_LEVELS,
     ),
     "gemini-2.5-pro": ModelInfo(
         name="gemini-2.5-pro",
@@ -326,6 +352,34 @@ def get_fallback(name: str) -> ModelInfo | None:
     return get_model(model.fallback)
 
 
+def supports_thinking_level(name: str, level: str | None = None) -> bool:
+    """Return whether *name* supports thinking, optionally at *level*.
+
+    ``None`` and ``auto`` mean "does the model expose thinking controls at
+    all"; an explicit level also has to be in the model's allowed set.
+    """
+    levels = resolve_model(name).thinking_levels
+    if not levels:
+        return False
+    if level is None:
+        return True
+    normalized = level.strip().lower()
+    if normalized == AUTO_THINKING_LEVEL:
+        return True
+    return normalized in levels
+
+
+def thinking_display(name: str, level: str) -> str:
+    """Return the level to show in the UI, or ``n/a`` when it has no effect."""
+    model = resolve_model(name)
+    if not model.thinking_levels:
+        return "n/a"
+    normalized = level.strip().lower()
+    if normalized == AUTO_THINKING_LEVEL:
+        return normalized
+    return normalized if normalized in model.thinking_levels else "n/a"
+
+
 def list_models() -> list[ModelInfo]:
     """Return all registered models in registry order."""
     return list(MODEL_REGISTRY.values())
@@ -343,4 +397,6 @@ __all__ = [
     "get_model",
     "list_models",
     "resolve_model",
+    "supports_thinking_level",
+    "thinking_display",
 ]

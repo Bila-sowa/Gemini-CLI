@@ -8,6 +8,10 @@ import sys
 import typer
 
 from gemini_cli.auth import AuthenticationError, CredentialStoreError
+from gemini_cli.cli.command_arguments import (
+    CommandArgumentError,
+    parse_thinking_argument,
+)
 from gemini_cli.cli.runtime import build_runtime
 from gemini_cli.cli.tui.app import TuiApprovalBridge, run_tui
 from gemini_cli.cli.tui.repl import ConsoleApprovalCallback, run_repl
@@ -34,6 +38,11 @@ def chat(
         "--role",
         help="Set the assistant role.",
     ),
+    thinking: str | None = typer.Option(
+        None,
+        "--thinking",
+        help="Set the thinking level (auto, minimal, low, medium, high).",
+    ),
     no_tui: bool = typer.Option(
         False,
         "--no-tui",
@@ -42,7 +51,13 @@ def chat(
 ) -> None:
     """Start an interactive conversation."""
     try:
-        asyncio.run(_chat(model, role, no_tui))
+        thinking_level = parse_thinking_argument(thinking) if thinking else None
+    except CommandArgumentError as exc:
+        typer.secho(f"Error: {exc}", fg=_ERROR_COLOR, err=True)
+        raise typer.Exit(code=1) from exc
+
+    try:
+        asyncio.run(_chat(model, role, thinking_level, no_tui))
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
     except (AuthenticationError, CredentialStoreError) as exc:
@@ -50,7 +65,12 @@ def chat(
         raise typer.Exit(code=1) from exc
 
 
-async def _chat(model: str | None, role: str | None, no_tui: bool) -> None:
+async def _chat(
+    model: str | None,
+    role: str | None,
+    thinking: str | None,
+    no_tui: bool,
+) -> None:
     settings = Settings()
     use_tui = _use_tui(no_tui)
     bridge = TuiApprovalBridge() if use_tui else None
@@ -58,6 +78,7 @@ async def _chat(model: str | None, role: str | None, no_tui: bool) -> None:
         settings,
         model=model,
         role=role,
+        thinking=thinking,
         approval_callback=bridge if bridge is not None else ConsoleApprovalCallback(),
     )
     try:

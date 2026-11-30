@@ -55,11 +55,13 @@ class FakeRuntime:
         *,
         model: str = "gemini-3.8-flash",
         role: str = "basic",
+        thinking: str = "auto",
     ) -> None:
         self.settings = Settings(
             _env_file=None,
             model=model,
             role=role,
+            thinking_level=thinking,
         )
         self.agent = FakeAgent()
         self.context_window = FakeContext()
@@ -122,6 +124,26 @@ async def test_help_lists_commands() -> None:
 
     assert "Commands:" in text
     assert "/context" in text
+    assert "/thinking" in text
+
+
+async def test_line_banner_reports_the_thinking_level() -> None:
+    text, _runtime = await run_commands([])
+
+    assert "thinking: auto" in text
+
+
+async def test_line_mode_warns_when_thinking_is_unsupported() -> None:
+    runtime = FakeRuntime(model="gemini-2.5-flash", thinking="high")
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/exit"]),
+        output=write,
+    )
+
+    assert "does not support thinking levels" in "".join(parts)
 
 
 async def test_clear_resets_the_conversation() -> None:
@@ -137,9 +159,9 @@ async def test_unknown_command_is_reported() -> None:
 
 
 async def test_menu_commands_point_to_the_tui() -> None:
-    text, _runtime = await run_commands(["/role", "/model", "/theme"])
+    text, _runtime = await run_commands(["/role", "/model", "/theme", "/thinking"])
 
-    assert text.count("needs the full-screen UI") == 3
+    assert text.count("needs the full-screen UI") == 4
 
 
 async def test_theme_argument_is_tui_only_in_line_mode() -> None:
@@ -149,9 +171,11 @@ async def test_theme_argument_is_tui_only_in_line_mode() -> None:
 
 
 async def test_plural_and_short_aliases_use_the_same_dispatch() -> None:
-    text, _runtime = await run_commands(["/models", "/roles", "/themes", "/m"])
+    text, _runtime = await run_commands(
+        ["/models", "/roles", "/themes", "/think", "/m"]
+    )
 
-    assert text.count("needs the full-screen UI") == 4
+    assert text.count("needs the full-screen UI") == 5
 
 
 async def test_unique_prefix_uses_the_same_dispatch() -> None:
@@ -178,12 +202,14 @@ async def test_model_argument_rebuilds_and_persists(
         *,
         model: str | None = None,
         role: str | None = None,
+        thinking: str | None = None,
         approval_callback: object = None,
     ) -> FakeRuntime:
         del approval_callback
         replacement = FakeRuntime(
             model=model or settings.model,
             role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
         )
         built.append(replacement)
         return replacement
@@ -220,12 +246,14 @@ async def test_role_argument_rebuilds_and_persists(
         *,
         model: str | None = None,
         role: str | None = None,
+        thinking: str | None = None,
         approval_callback: object = None,
     ) -> FakeRuntime:
         del approval_callback
         replacement = FakeRuntime(
             model=model or settings.model,
             role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
         )
         built.append(replacement)
         return replacement
@@ -249,6 +277,49 @@ async def test_role_argument_rebuilds_and_persists(
     assert saved == [("GEMINI_ROLE", "code")]
     assert built[0].agent.calls[0][0].role == "code"
     assert "Role: code" in "".join(parts)
+
+
+async def test_thinking_argument_rebuilds_and_persists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[FakeRuntime] = []
+    saved: list[tuple[str, str]] = []
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del approval_callback
+        replacement = FakeRuntime(
+            model=model or settings.model,
+            role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
+        )
+        built.append(replacement)
+        return replacement
+
+    def fake_set_env(_path: object, key: str, value: str) -> None:
+        saved.append((key, value))
+
+    monkeypatch.setattr("gemini_cli.cli.tui.repl.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.tui.repl.set_env_value", fake_set_env)
+
+    write, parts = collector()
+    runtime = FakeRuntime()
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/thinking high", "hello", "/exit"]),
+        output=write,
+    )
+
+    assert built
+    assert built[0].settings.thinking_level == "high"
+    assert saved == [("GEMINI_THINKING_LEVEL", "high")]
+    assert "Thinking: high" in "".join(parts)
 
 
 async def test_invalid_model_argument_suggests_a_close_match() -> None:

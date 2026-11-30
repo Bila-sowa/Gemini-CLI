@@ -9,6 +9,7 @@ from gemini_cli.cli.command_arguments import (
     parse_model_argument,
     parse_role_argument,
     parse_theme_argument,
+    parse_thinking_argument,
 )
 
 
@@ -52,6 +53,25 @@ def test_unknown_role_lists_available_roles() -> None:
 def test_empty_role_is_rejected() -> None:
     with pytest.raises(CommandArgumentError, match="cannot be empty"):
         parse_role_argument(" ")
+
+
+def test_thinking_level_is_accepted_and_normalized() -> None:
+    assert parse_thinking_argument("  MINIMAL  ") == "minimal"
+
+
+def test_unknown_thinking_level_suggests_a_close_match() -> None:
+    with pytest.raises(CommandArgumentError, match=r"Did you mean 'high'\?"):
+        parse_thinking_argument("hihg")
+
+
+def test_unknown_thinking_level_lists_available_levels() -> None:
+    with pytest.raises(CommandArgumentError, match="Available: auto, minimal"):
+        parse_thinking_argument("maximum")
+
+
+def test_empty_thinking_level_is_rejected() -> None:
+    with pytest.raises(CommandArgumentError, match="cannot be empty"):
+        parse_thinking_argument(" ")
 
 
 def test_theme_is_accepted_and_normalized() -> None:

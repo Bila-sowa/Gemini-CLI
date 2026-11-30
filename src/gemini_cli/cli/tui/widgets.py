@@ -58,12 +58,18 @@ class Logo(Static):
 
 
 class StatusBar(Static):
-    """Version, model, and context-window line inside a bordered box."""
+    """Version, model, thinking level, and context line in a bordered box."""
 
     def __init__(self) -> None:
         super().__init__(id="status")
         self._plain = ""
-        self.update_status(model="", used_tokens=0, budget_tokens=0, percentage=0.0)
+        self.update_status(
+            model="",
+            thinking="auto",
+            used_tokens=0,
+            budget_tokens=0,
+            percentage=0.0,
+        )
 
     @property
     def plain(self) -> str:
@@ -74,6 +80,7 @@ class StatusBar(Static):
         self,
         *,
         model: str,
+        thinking: str,
         used_tokens: int,
         budget_tokens: int,
         percentage: float,
@@ -84,14 +91,17 @@ class StatusBar(Static):
             f"({percentage:.1f}%)"
         )
         self._plain = (
-            f">_  version: v{__version__}    model: {model}    context: {context}"
+            f">_  version: v{__version__}    model: {model} • {thinking}    "
+            f"context: {context}"
         )
         text = Text()
         text.append(">_  ", style=theme.accent)
         text.append("version: ", style=theme.muted)
         text.append(f"v{__version__}    ", style=theme.foreground)
         text.append("model: ", style=theme.muted)
-        text.append(f"{model}    ", style=theme.accent)
+        text.append(f"{model} • ", style=theme.accent)
+        thinking_style = theme.muted if thinking == "n/a" else theme.accent
+        text.append(f"{thinking}    ", style=thinking_style)
         text.append("context: ", style=theme.muted)
         text.append(context, style=theme.warning)
         self.update(text)

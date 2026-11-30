@@ -19,6 +19,8 @@ from gemini_cli.llm.models import (
     get_model,
     list_models,
     resolve_model,
+    supports_thinking_level,
+    thinking_display,
 )
 from gemini_cli.llm.retry import RetryPolicy, with_retry
 
@@ -40,5 +42,7 @@ __all__ = [
     "get_model",
     "list_models",
     "resolve_model",
+    "supports_thinking_level",
+    "thinking_display",
     "with_retry",
 ]

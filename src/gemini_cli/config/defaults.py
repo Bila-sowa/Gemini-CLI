@@ -57,6 +57,14 @@ AVAILABLE_ROLES: tuple[str, ...] = (
     "poet",
 )
 
+# Thinking levels. ``auto`` omits the provider-specific thinking configuration,
+# so the model keeps its own default. The remaining values are sent only to
+# models that advertise support for them.
+AUTO_THINKING_LEVEL: str = "auto"
+THINKING_LEVELS: tuple[str, ...] = ("minimal", "low", "medium", "high")
+AVAILABLE_THINKING_LEVELS: tuple[str, ...] = (AUTO_THINKING_LEVEL, *THINKING_LEVELS)
+DEFAULT_THINKING_LEVEL: str = AUTO_THINKING_LEVEL
+
 # Terminal themes
 DEFAULT_THEME_NAME: str = "dark"
 AVAILABLE_THEMES: tuple[str, ...] = ("dark", "light")

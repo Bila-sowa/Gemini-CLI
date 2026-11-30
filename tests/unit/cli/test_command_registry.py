@@ -53,6 +53,7 @@ def test_every_canonical_name_resolves_to_its_command() -> None:
     [
         ("/models", CommandAction.MODEL),
         ("/roles", CommandAction.ROLE),
+        ("/think", CommandAction.THINKING),
         ("/themes", CommandAction.THEME),
         ("/ctx", CommandAction.CONTEXT),
         ("/window", CommandAction.CONTEXT),
@@ -80,6 +81,7 @@ def test_aliases_resolve_to_the_expected_command(
     [
         ("/mod", CommandAction.MODEL),
         ("/rol", CommandAction.ROLE),
+        ("/thi", CommandAction.THINKING),
         ("/the", CommandAction.THEME),
         ("/con", CommandAction.CONTEXT),
         ("/qui", CommandAction.EXIT),
@@ -159,6 +161,7 @@ def test_help_shows_argument_usage() -> None:
 
     assert "/model [name]" in text
     assert "/role [role]" in text
+    assert "/thinking [auto|minimal|low|medium|high]" in text
     assert "/theme [dark|light]" in text
     assert "/help [command]" in text
 
@@ -195,6 +198,7 @@ def test_help_reports_unknown_commands_with_a_suggestion() -> None:
     [
         ("/model gemini-4-argon", None),
         ("/role code", None),
+        ("/thinking high", None),
         ("/theme dark", None),
         ("/help model", None),
         ("/clear extra", "/clear does not take arguments."),

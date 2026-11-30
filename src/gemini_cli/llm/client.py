@@ -19,6 +19,7 @@ from google import genai
 from google.genai import types
 
 from gemini_cli.config import Settings
+from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
 from gemini_cli.llm.models import (
     ModelInfo,
     ToolDefinition,
@@ -480,8 +481,18 @@ class GeminiClient:
     def _timeout_seconds(self) -> float:
         return max(0.001, self._settings.request_timeout_ms / 1000)
 
+    def _thinking_config(self, model: ModelInfo) -> types.ThinkingConfig | None:
+        """Build thinking settings only when the model supports them."""
+        level = self._settings.thinking_level.strip().lower()
+        if level == AUTO_THINKING_LEVEL or level not in model.thinking_levels:
+            return None
+        return types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel(level.upper()),
+        )
+
     def _build_config(
         self,
+        model: ModelInfo,
         system_instruction: str | None,
         tools: Sequence[ToolDefinition] | None,
     ) -> types.GenerateContentConfig:
@@ -489,6 +500,7 @@ class GeminiClient:
             system_instruction=system_instruction or None,
             max_output_tokens=self._settings.max_output_tokens,
             tools=cast("Any", _tools_from(tools)) if tools else None,
+            thinking_config=self._thinking_config(model),
         )
 
     async def _call_generate(
@@ -541,20 +553,25 @@ class GeminiClient:
             LLMError: if every attempt fails.
         """
         contents = _contents_from(messages)
-        config = self._build_config(system_instruction, tools)
         policy = self._retry_policy()
         current = resolve_model(self._settings.model)
 
         while True:
+            config = self._build_config(current, system_instruction, tools)
             attempts = 0
             started = time.perf_counter()
 
             async def attempt(
                 model_name: str = current.name,
+                request_config: types.GenerateContentConfig = config,
             ) -> types.GenerateContentResponse:
                 nonlocal attempts
                 attempts += 1
-                return await self._call_generate(model_name, contents, config)
+                return await self._call_generate(
+                    model_name,
+                    contents,
+                    request_config,
+                )
 
             try:
                 response = await with_retry(attempt, policy)
@@ -613,9 +630,10 @@ class GeminiClient:
         Raises:
             UnknownModelError: if the configured model name is empty or malformed.
         """
-        model_name = resolve_model(self._settings.model).name
+        current = resolve_model(self._settings.model)
+        model_name = current.name
         contents = _contents_from(messages)
-        config = self._build_config(system_instruction, tools)
+        config = self._build_config(current, system_instruction, tools)
         accumulator = ToolCallAccumulator()
         usage = UsageInfo()
         status: CallStatus = "success"

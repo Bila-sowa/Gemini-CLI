@@ -17,6 +17,7 @@ from pydantic_settings import (
 from gemini_cli.config.defaults import (
     AVAILABLE_ROLES,
     AVAILABLE_THEMES,
+    AVAILABLE_THINKING_LEVELS,
     DEFAULT_MAX_AGENT_ITERATIONS,
     DEFAULT_MAX_FILE_SIZE_BYTES,
     DEFAULT_MAX_HISTORY_TURNS,
@@ -30,6 +31,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_SHELL_TIMEOUT_SECONDS,
     DEFAULT_TELEMETRY_ENABLED,
     DEFAULT_THEME_NAME,
+    DEFAULT_THINKING_LEVEL,
     GLOBAL_CONFIG_DIR_NAME,
     GLOBAL_CONFIG_FILE_NAME,
     PROJECT_CONFIG_FILE_NAME,
@@ -119,6 +121,9 @@ class Settings(BaseSettings):
     # --- Role ---
     role: str = Field(default=DEFAULT_ROLE)
 
+    # --- Thinking ---
+    thinking_level: str = Field(default=DEFAULT_THINKING_LEVEL)
+
     # --- Terminal theme ---
     theme: str = Field(default=DEFAULT_THEME_NAME)
 
@@ -133,6 +138,19 @@ class Settings(BaseSettings):
         if normalized not in AVAILABLE_ROLES:
             msg = (
                 f"Unknown role '{normalized}'. Available: {', '.join(AVAILABLE_ROLES)}"
+            )
+            raise ValueError(msg)
+        return normalized
+
+    @field_validator("thinking_level")
+    @classmethod
+    def validate_thinking_level(cls, value: str) -> str:
+        """Normalize the thinking level and reject unknown values."""
+        normalized = value.strip().lower()
+        if normalized not in AVAILABLE_THINKING_LEVELS:
+            msg = (
+                f"Unknown thinking level '{normalized}'. "
+                f"Available: {', '.join(AVAILABLE_THINKING_LEVELS)}"
             )
             raise ValueError(msg)
         return normalized

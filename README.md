@@ -68,6 +68,9 @@ The intended distinction is the combination of product focus and architecture:
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such
   as Basic, Code, Creator, Analyser, and Poet.
+- **Explicit thinking control.** `/thinking`, `--thinking`, and
+  `GEMINI_THINKING_LEVEL` select auto, minimal, low, medium, or high reasoning
+  depth for models that support it.
 - **One tool system.** Built-in capabilities and tools discovered through MCP
   are exposed through a common validated registry.
 - **Safety at the execution boundary.** Sensitive actions are designed to use
@@ -95,6 +98,7 @@ For a single non-interactive request:
 
 ```bash
 uv run gemini-cli-py run "Summarize this repository"
+uv run gemini-cli-py run "Design the migration plan" --thinking high
 ```
 
 Copy `.env.example` to `.env` for local configuration, and

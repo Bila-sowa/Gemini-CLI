@@ -13,6 +13,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from gemini_cli.config.defaults import AVAILABLE_THINKING_LEVELS
+
 
 class CommandAction(StrEnum):
     """Canonical behaviours a slash command can trigger."""
@@ -20,6 +22,7 @@ class CommandAction(StrEnum):
     HELP = "help"
     CLEAR = "clear"
     ROLE = "role"
+    THINKING = "thinking"
     MODEL = "model"
     AUTH = "auth"
     RESET = "reset"
@@ -88,6 +91,15 @@ COMMANDS: tuple[CommandSpec, ...] = (
         "Change the assistant role.",
         tui_only=True,
         argument_name="role",
+    ),
+    CommandSpec(
+        CommandAction.THINKING,
+        "thinking",
+        ("think",),
+        "Set the model thinking level.",
+        tui_only=True,
+        argument_name="level",
+        argument_choices=AVAILABLE_THINKING_LEVELS,
     ),
     CommandSpec(
         CommandAction.AUTH,

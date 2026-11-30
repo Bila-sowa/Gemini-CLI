@@ -784,3 +784,96 @@ async def test_verify_maps_api_errors(settings, fake_sdk) -> None:
         client.close()
 
     assert excinfo.value.status == 401
+
+
+async def test_thinking_level_is_sent_for_a_supported_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.8-flash",
+        thinking_level="high",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.thinking_config is not None
+    assert config.thinking_config.thinking_level is types.ThinkingLevel.HIGH
+    assert config.temperature is None
+
+
+async def test_auto_thinking_sends_no_configuration(fake_sdk) -> None:
+    settings = Settings(_env_file=None, thinking_level="auto")
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    assert fake_sdk.models.generate_calls[0]["config"].thinking_config is None
+
+
+async def test_thinking_is_omitted_for_a_model_without_support(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-2.5-flash",
+        thinking_level="high",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    assert fake_sdk.models.generate_calls[0]["config"].thinking_config is None
+
+
+async def test_thinking_is_omitted_for_an_unsupported_level(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.1-pro-preview",
+        thinking_level="minimal",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    assert fake_sdk.models.generate_calls[0]["config"].thinking_config is None
+
+
+async def test_stream_applies_the_thinking_level(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.8-flash",
+        thinking_level="low",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.chunks = [make_text_chunk("ok")]
+
+    async for _event in client.generate_stream([Message(role="user", content="Hi")]):
+        pass
+
+    config = fake_sdk.models.stream_calls[0]["config"]
+    assert config.thinking_config is not None
+    assert config.thinking_config.thinking_level is types.ThinkingLevel.LOW
+
+
+async def test_fallback_rebuilds_thinking_for_the_fallback_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-2.5-flash",
+        thinking_level="high",
+        retry_attempts=1,
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_errors = [FakeApiError(500)]
+    fake_sdk.models.generate_responses = [make_response(text="from fallback")]
+
+    response = await client.generate([Message(role="user", content="Hi")])
+
+    assert response.model == "gemini-3.5-flash-lite"
+    primary_config = fake_sdk.models.generate_calls[0]["config"]
+    fallback_config = fake_sdk.models.generate_calls[1]["config"]
+    assert primary_config.thinking_config is None
+    assert fallback_config.thinking_config is not None
+    assert fallback_config.thinking_config.thinking_level is types.ThinkingLevel.HIGH

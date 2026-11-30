@@ -168,17 +168,20 @@ The `cli` package is an adapter between users and the application core:
   TUI-only markers, then parses case-insensitive input and resolves exact
   names, aliases, or unique prefixes. Ambiguous prefixes and misspellings
   produce a safe suggestion instead of executing a command;
-- `command_arguments.py` validates `/model`, `/role`, and `/theme` arguments.
-  Models must be registered; roles and themes must match the configured
-  choices, and close misspellings receive a `Did you mean ...?` suggestion;
-- `commands/chat.py` starts an interactive conversation;
-- `commands/run.py` performs a single non-interactive request and is suitable
-  for scripts and CI jobs;
+- `command_arguments.py` validates `/model`, `/role`, `/thinking`, and
+  `/theme` arguments. Models must be registered; roles, thinking levels, and
+  themes must match the configured choices, and close misspellings receive a
+  `Did you mean ...?` suggestion;
+- `commands/chat.py` starts an interactive conversation with optional
+  `--model`, `--role`, and `--thinking` overrides;
+- `commands/run.py` performs a single non-interactive request with the same
+  overrides and is suitable for scripts and CI jobs;
 - `commands/auth.py` manages login, logout, and status;
 - `commands/config.py` reads and updates user-facing configuration;
 - `commands/mcp.py` will manage configured MCP servers in Phase 9;
 - `tui/app.py` is the full-screen Textual application: ASCII wordmark, status
-  bar, scrollable conversation, prompt, context panel, and role footer;
+  bar with version, model, thinking level, and context usage, scrollable
+  conversation, prompt, context panel, and role footer;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
@@ -197,11 +200,15 @@ The `cli` package is an adapter between users and the application core:
   refresh speaker prefixes, hints, and errors after a theme change.
 
 The TUI streams agent events into the conversation, opens a modal confirmation
-for sensitive tool calls, and uses modal menus for role, model, and
-authentication selection. Model and role changes rebuild the runtime and are
-written atomically to the project `.env` file, so the next session starts with
-the same choice. The TUI treats only slash-prefixed input as a command; other
-text is sent to the agent. A non-TTY environment falls back to line mode.
+for sensitive tool calls, and uses modal menus for role, model, thinking level,
+and authentication selection. Model, role, and thinking changes rebuild the
+runtime and are written atomically to the project `.env` file, so the next
+session starts with the same choices. `/thinking` selects `auto`, `minimal`,
+`low`, `medium`, or `high`; the status bar shows the active level as `• high`
+between the model and context fields, and shows `n/a` when the current model
+does not support the selection. The TUI treats only slash-prefixed input as a
+command; other text is sent to the agent. A non-TTY environment falls back to
+line mode.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses
@@ -301,6 +308,9 @@ The `llm` package isolates all Gemini-specific behavior:
   types to internal application models;
 - `models.py` defines supported Gemini and Gemma models and controlled fallback
   behavior, such as switching from a Pro model to Flash when policy allows it.
+  Each entry declares the thinking levels it supports; Gemini 3/4 families
+  support `minimal`/`low`/`medium`/`high`, Gemini 3.1 Pro omits `minimal`, and
+  Gemini 2.5, Gemma, and custom models expose no thinking controls.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
   strict for internal registry lookups;
@@ -318,6 +328,13 @@ Streaming yields text deltas as they arrive, but tool calls are buffered until
 their arguments are complete so partial JSON never reaches tool dispatch.
 `generate()` retries transient failures and then tries the registry fallback
 once; a stream is never replayed, because that would duplicate emitted text.
+
+`thinking_level` is a global setting, independent of the assistant role.
+`auto` leaves the provider default untouched; an explicit level is sent as
+`ThinkingConfig.thinking_level` only when the resolved model advertises it.
+Fallback models receive a freshly built configuration, so a level is dropped
+or added according to the fallback model's capabilities. The setting is not a
+fine-tuning mechanism: provider weights never change.
 
 Gemini 3 function-call parts can carry an opaque `thought_signature`.
 `ToolCallRequest` stores it outside `repr` and `_contents_from()` puts it back
@@ -397,14 +414,15 @@ from leaking into model requests.
 
 The `config` package owns typed configuration and instruction discovery:
 
-- `defaults.py` contains safe built-in defaults, including available roles and
-  terminal themes;
+- `defaults.py` contains safe built-in defaults, including available roles,
+  thinking levels, and terminal themes;
 - `settings.py` loads and validates settings with the precedence `environment
   variables > project configuration > global configuration > defaults`, and
-  validates `theme` against the registered `dark`/`light` palettes;
+  validates `role`, `thinking_level`, and `theme` against their registered
+  choices;
 - `env_file.py` updates one dotenv key atomically, preserving comments and
-  unrelated entries; the TUI uses it for `GEMINI_MODEL`, `GEMINI_ROLE`, and
-  `GEMINI_THEME`;
+  unrelated entries; the TUI uses it for `GEMINI_MODEL`, `GEMINI_ROLE`,
+  `GEMINI_THINKING_LEVEL`, and `GEMINI_THEME`;
 - `project_context.py` discovers and reads project instructions such as
   `GEMINI.md` and `AGENTS.md`.
 

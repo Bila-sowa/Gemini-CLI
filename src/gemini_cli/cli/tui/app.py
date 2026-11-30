@@ -26,6 +26,7 @@ from gemini_cli.cli.command_arguments import (
     parse_model_argument,
     parse_role_argument,
     parse_theme_argument,
+    parse_thinking_argument,
 )
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.slash_commands import (
@@ -50,6 +51,7 @@ from gemini_cli.cli.tui.repl import (
     model_options,
     role_options,
     theme_options,
+    thinking_options,
 )
 from gemini_cli.cli.tui.themes import (
     DEFAULT_THEME,
@@ -69,10 +71,16 @@ from gemini_cli.cli.tui.widgets import (
     WaitingIndicator,
 )
 from gemini_cli.cli.waiting import WAITING_SHOW_DELAY, ModelWaitTracker
+from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
 from gemini_cli.config.env_file import EnvFileError, set_env_value
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
-from gemini_cli.llm import ToolCallRequest, UnknownModelError
+from gemini_cli.llm import (
+    ToolCallRequest,
+    UnknownModelError,
+    supports_thinking_level,
+    thinking_display,
+)
 from gemini_cli.llm.prompts import PromptError
 from gemini_cli.sandbox.approval import ApprovalDecision
 
@@ -228,6 +236,7 @@ class GeminiApp(App[None]):
             self.register_theme(to_textual_theme(theme))
         self._apply_theme()
         self._refresh_status()
+        self._warn_if_thinking_unavailable()
         self._write_assistant("Can I help you today?")
         self.query_one("#prompt", Input).focus()
 
@@ -336,6 +345,30 @@ class GeminiApp(App[None]):
                         role=selected.value
                     ):
                         self._persist_env("GEMINI_ROLE", selected.value)
+            case CommandAction.THINKING:
+                if resolution.argument:
+                    await self._apply_thinking_argument(resolution.argument)
+                else:
+                    if (
+                        thinking_display(
+                            self.runtime.settings.model,
+                            self.runtime.settings.thinking_level,
+                        )
+                        == "n/a"
+                    ):
+                        self._write_info(
+                            "Current model does not support thinking levels; "
+                            "the choice will be saved for supported models."
+                        )
+                    selected = await self.push_screen_wait(
+                        MenuScreen(
+                            thinking_options(),
+                            "Thinking level:",
+                            self._theme,
+                        )
+                    )
+                    if selected is not None:
+                        await self._set_thinking(selected.value)
             case CommandAction.MODEL:
                 if resolution.argument:
                     await self._apply_model_argument(resolution.argument)
@@ -351,6 +384,7 @@ class GeminiApp(App[None]):
                         model=selected.value
                     ):
                         self._persist_env("GEMINI_MODEL", selected.value)
+                        self._warn_if_thinking_unavailable()
             case CommandAction.AUTH:
                 selected = await self.push_screen_wait(
                     MenuScreen(AUTH_OPTIONS, "Authentication methods:", self._theme)
@@ -387,12 +421,14 @@ class GeminiApp(App[None]):
         *,
         model: str | None = None,
         role: str | None = None,
+        thinking: str | None = None,
     ) -> bool:
         try:
             replacement = await build_runtime(
                 self.runtime.settings,
                 model=model,
                 role=role,
+                thinking=thinking,
                 approval_callback=self._bridge,
             )
         except (
@@ -426,6 +462,7 @@ class GeminiApp(App[None]):
         if await self._rebuild(model=value):
             self._persist_env("GEMINI_MODEL", value)
             self._write_info(f"Model: {value}")
+            self._warn_if_thinking_unavailable()
 
     async def _apply_role_argument(self, raw: str) -> None:
         """Apply a role supplied directly on the command line."""
@@ -443,6 +480,47 @@ class GeminiApp(App[None]):
             self._persist_env("GEMINI_ROLE", value)
             self._write_info(f"Role: {value}")
 
+    async def _apply_thinking_argument(self, raw: str) -> None:
+        """Apply a thinking level supplied directly on the command line."""
+        try:
+            value = parse_thinking_argument(raw)
+        except CommandArgumentError as exc:
+            self._write_info(f"Error: {exc}")
+            return
+        await self._set_thinking(value)
+
+    async def _set_thinking(self, value: str) -> None:
+        """Rebuild with a thinking level and persist it for future sessions."""
+        if value == self.runtime.settings.thinking_level:
+            self._write_info("Thinking level unchanged.")
+            return
+
+        if await self._rebuild(thinking=value):
+            self._persist_env("GEMINI_THINKING_LEVEL", value)
+            display = thinking_display(
+                self.runtime.settings.model,
+                self.runtime.settings.thinking_level,
+            )
+            self._write_info(f"Thinking: {display}")
+            self._warn_if_thinking_unavailable()
+
+    def _warn_if_thinking_unavailable(self) -> None:
+        """Explain why the active thinking level has no effect."""
+        model = self.runtime.settings.model
+        level = self.runtime.settings.thinking_level
+        if level == AUTO_THINKING_LEVEL or supports_thinking_level(model, level):
+            return
+        if not supports_thinking_level(model):
+            self._write_info(
+                f"Model {model} does not support thinking levels; "
+                "the setting is saved but has no effect."
+            )
+        else:
+            self._write_info(
+                f"Thinking level '{level}' is not supported by model {model}; "
+                "the setting is saved but has no effect."
+            )
+
     async def _apply_theme_argument(self, raw: str) -> None:
         """Apply a theme supplied directly on the command line."""
         try:
@@ -453,7 +531,7 @@ class GeminiApp(App[None]):
         await self._set_theme(value)
 
     def _persist_env(self, key: str, value: str) -> None:
-        """Save a model, role, or theme choice in the project ``.env`` file."""
+        """Save a model, role, thinking, or theme choice in ``.env``."""
         path = Path.cwd() / ".env"
         try:
             set_env_value(path, key, value)
@@ -567,6 +645,10 @@ class GeminiApp(App[None]):
         context = self.runtime.context_window.status()
         self.query_one(StatusBar).update_status(
             model=self.runtime.settings.model,
+            thinking=thinking_display(
+                self.runtime.settings.model,
+                self.runtime.settings.thinking_level,
+            ),
             used_tokens=context.used_tokens,
             budget_tokens=context.budget_tokens,
             percentage=context.percentage,

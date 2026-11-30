@@ -16,6 +16,7 @@ from gemini_cli.cli.tui.repl import (
     role_options,
     run_repl,
     theme_options,
+    thinking_options,
 )
 from gemini_cli.config import Settings
 from gemini_cli.config.env_file import EnvFileError
@@ -110,8 +111,14 @@ class FakeRuntime:
         *,
         model: str = "gemini-3.8-flash",
         role: str = "basic",
+        thinking: str = "auto",
     ) -> None:
-        self.settings = Settings(_env_file=None, model=model, role=role)
+        self.settings = Settings(
+            _env_file=None,
+            model=model,
+            role=role,
+            thinking_level=thinking,
+        )
         self.agent = FakeAgent(events)
         self.context_window = FakeContext()
         self.closed = False
@@ -283,6 +290,19 @@ def test_theme_options_cover_available_themes() -> None:
     assert all(option.description for option in options)
 
 
+def test_thinking_options_cover_available_levels() -> None:
+    options = thinking_options()
+
+    assert {option.value for option in options} == {
+        "auto",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+    }
+    assert all(option.description for option in options)
+
+
 def test_role_and_model_options_cover_the_registry() -> None:
     assert {option.value for option in role_options()} == {
         "basic",
@@ -348,6 +368,7 @@ def test_light_theme_uses_a_light_palette() -> None:
 
 
 async def test_tui_shell_renders_status_and_footer() -> None:
+    from gemini_cli import __version__
     from gemini_cli.cli.tui.app import GeminiApp
     from gemini_cli.cli.tui.widgets import RoleBar, StatusBar
 
@@ -355,9 +376,10 @@ async def test_tui_shell_renders_status_and_footer() -> None:
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        assert "version" in app.query_one(StatusBar).plain
-        assert "gemini-3.8-flash" in app.query_one(StatusBar).plain
-        assert "context: 130k/1.0M (12.5%)" in app.query_one(StatusBar).plain
+        assert app.query_one(StatusBar).plain == (
+            f">_  version: v{__version__}    model: gemini-3.8-flash • auto    "
+            "context: 130k/1.0M (12.5%)"
+        )
         assert "Gemini Basic" in app.query_one(RoleBar).plain
         assert any("Can I help you today?" in line for line in app.transcript)
 
@@ -954,6 +976,157 @@ async def test_tui_role_argument_rebuilds_and_persists(
     assert calls == [(None, "code")]
     assert any("Role: code" in line for line in app.transcript)
     assert "GEMINI_ROLE=code" in (tmp_path / ".env").read_text()
+
+
+async def test_tui_status_shows_the_thinking_level() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.widgets import StatusBar
+
+    app = GeminiApp(FakeRuntime(thinking="high"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert "• high    context:" in app.query_one(StatusBar).plain
+
+
+async def test_tui_status_shows_na_for_unsupported_thinking() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.widgets import StatusBar
+
+    app = GeminiApp(FakeRuntime(model="gemini-2.5-flash", thinking="high"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert "• n/a    context:" in app.query_one(StatusBar).plain
+
+
+async def test_tui_warns_when_the_model_has_no_thinking_support() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime(model="gemini-2.5-flash", thinking="high"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        app._warn_if_thinking_unavailable()
+        await pilot.pause()
+
+    assert any("does not support thinking levels" in line for line in app.transcript)
+
+
+async def test_tui_warns_when_the_level_is_not_supported() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime(model="gemini-3.1-pro-preview", thinking="minimal"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        app._warn_if_thinking_unavailable()
+        await pilot.pause()
+
+    assert any(
+        "Thinking level 'minimal' is not supported" in line for line in app.transcript
+    )
+
+
+async def test_tui_thinking_menu_rebuilds_and_persists(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    app = GeminiApp(FakeRuntime())
+    calls: list[str | None] = []
+
+    async def fake_rebuild(
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+    ) -> bool:
+        del model, role
+        calls.append(thinking)
+        app.runtime.settings = app.runtime.settings.model_copy(
+            update={"thinking_level": thinking}
+        )
+        return True
+
+    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", *"thinking", "enter")
+        await pilot.pause()
+        await pilot.press("down", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert calls == ["minimal"]
+    assert any("Thinking: minimal" in line for line in app.transcript)
+    assert "GEMINI_THINKING_LEVEL=minimal" in (tmp_path / ".env").read_text()
+
+
+async def test_tui_thinking_argument_rebuilds_and_persists(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    app = GeminiApp(FakeRuntime())
+    calls: list[str | None] = []
+
+    async def fake_rebuild(
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+    ) -> bool:
+        del model, role
+        calls.append(thinking)
+        app.runtime.settings = app.runtime.settings.model_copy(
+            update={"thinking_level": thinking}
+        )
+        return True
+
+    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", *"thinking", "space", *"high", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert calls == ["high"]
+    assert any("Thinking: high" in line for line in app.transcript)
+    assert "GEMINI_THINKING_LEVEL=high" in (tmp_path / ".env").read_text()
+
+
+async def test_tui_thinking_argument_suggests_a_close_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+    calls: list[str | None] = []
+
+    async def fake_rebuild(
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+    ) -> bool:
+        del model, role
+        calls.append(thinking)
+        return True
+
+    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", *"thinking", "space", *"hihg", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert calls == []
+    assert any("Did you mean 'high'?" in line for line in app.transcript)
 
 
 async def test_tui_help_command_shows_argument_details() -> None:

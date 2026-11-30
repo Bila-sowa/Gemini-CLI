@@ -78,12 +78,15 @@ def _with_overrides(
     settings: Settings,
     model: str | None,
     role: str | None,
+    thinking: str | None,
 ) -> Settings:
     updates: dict[str, object] = {}
     if model:
         updates["model"] = model
     if role:
         updates["role"] = role.strip().lower()
+    if thinking:
+        updates["thinking_level"] = thinking.strip().lower()
     if not updates:
         return settings
     return settings.model_copy(update=updates)
@@ -104,10 +107,11 @@ async def build_runtime(
     *,
     model: str | None = None,
     role: str | None = None,
+    thinking: str | None = None,
     approval_callback: ApprovalCallback | None = None,
 ) -> CliRuntime:
     """Resolve credentials and assemble the agent runtime."""
-    resolved = _with_allowed_roots(_with_overrides(settings, model, role))
+    resolved = _with_allowed_roots(_with_overrides(settings, model, role, thinking))
     resolved_key = resolve_api_key(resolved)
 
     project = load_project_context(Path.cwd())
