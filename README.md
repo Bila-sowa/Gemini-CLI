@@ -67,7 +67,8 @@ The intended distinction is the combination of product focus and architecture:
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such
-  as Basic, Code, Creator, Analyser, and Poet.
+  as Basic, Code, Creator, Analyser, and Poet. Legacy models also apply the
+  selected role's temperature, top-p, and top-k weights.
 - **Explicit thinking control.** `/thinking`, `--thinking`, and
   `GEMINI_THINKING_LEVEL` select auto, minimal, low, medium, or high reasoning
   depth for models that support it.

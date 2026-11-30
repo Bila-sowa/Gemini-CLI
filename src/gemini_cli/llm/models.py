@@ -24,6 +24,15 @@ CUSTOM_MODEL_MAX_OUTPUT_TOKENS = 65_536
 _ALL_THINKING_LEVELS = frozenset(THINKING_LEVELS)
 _PRO_THINKING_LEVELS = frozenset({"low", "medium", "high"})
 
+# Gemini 3.1 Pro and the Gemini 3 preview models still accept sampling
+# parameters, but the provider recommends keeping temperature at 1.0. The
+# application honors an explicit role profile and tells the user about the
+# trade-off instead of silently ignoring it.
+_PROVIDER_SAMPLING_WARNING = (
+    "This model accepts role weights, but the provider recommends temperature "
+    "1.0 for reasoning quality; lowering it may degrade complex tasks."
+)
+
 # Custom models are resolved for every request; warn once per name so an
 # unsupported hand-written value is visible without flooding the log.
 _warned_custom_models: set[str] = set()
@@ -50,6 +59,8 @@ class ModelInfo:
     description: str
     fallback: str | None = None
     thinking_levels: frozenset[str] = field(default_factory=frozenset)
+    supports_sampling_params: bool = False
+    sampling_warning: str | None = None
 
     @property
     def supports_thinking_level(self) -> bool:
@@ -120,6 +131,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         context_window=131_072,
         max_output_tokens=8_192,
         description=("Open Gemma 4 model for local-style agent work and tool calling."),
+        supports_sampling_params=True,
     ),
     "gemma-4-26b-a4b-it": ModelInfo(
         name="gemma-4-26b-a4b-it",
@@ -130,6 +142,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         description=(
             "Efficient open Gemma 4 mixture-of-experts model for agent tasks."
         ),
+        supports_sampling_params=True,
     ),
     "gemini-3.8-flash": ModelInfo(
         name="gemini-3.8-flash",
@@ -173,6 +186,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         description="Older Flash generation for general assistant and tool tasks.",
         fallback="gemini-3.6-flash",
         thinking_levels=_ALL_THINKING_LEVELS,
+        supports_sampling_params=True,
     ),
     "gemini-3.5-flash-lite": ModelInfo(
         name="gemini-3.5-flash-lite",
@@ -183,6 +197,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         description="Fast, low-cost 3.5 model for high-throughput and subagent tasks.",
         fallback="gemini-3.1-flash-lite",
         thinking_levels=_ALL_THINKING_LEVELS,
+        supports_sampling_params=True,
     ),
     "gemini-3.1-flash-lite": ModelInfo(
         name="gemini-3.1-flash-lite",
@@ -192,6 +207,8 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Low-latency 3.1 model for high-frequency lightweight tasks.",
         thinking_levels=_ALL_THINKING_LEVELS,
+        supports_sampling_params=True,
+        sampling_warning=_PROVIDER_SAMPLING_WARNING,
     ),
     "gemini-3.1-pro-preview": ModelInfo(
         name="gemini-3.1-pro-preview",
@@ -202,6 +219,8 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         description="Preview Pro for precise tool use and multi-step workflows.",
         fallback="gemini-3.8-flash",
         thinking_levels=_PRO_THINKING_LEVELS,
+        supports_sampling_params=True,
+        sampling_warning=_PROVIDER_SAMPLING_WARNING,
     ),
     "gemini-3-flash-preview": ModelInfo(
         name="gemini-3-flash-preview",
@@ -212,6 +231,8 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         description="Preview Flash with strong multimodal and agentic coding skills.",
         fallback="gemini-3.8-flash",
         thinking_levels=_ALL_THINKING_LEVELS,
+        supports_sampling_params=True,
+        sampling_warning=_PROVIDER_SAMPLING_WARNING,
     ),
     "gemini-2.5-pro": ModelInfo(
         name="gemini-2.5-pro",
@@ -221,6 +242,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Legacy Pro model; prefer Gemini 4 Argon.",
         fallback="gemini-3.8-flash",
+        supports_sampling_params=True,
     ),
     "gemini-2.5-flash": ModelInfo(
         name="gemini-2.5-flash",
@@ -230,6 +252,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Legacy Flash model; prefer Gemini 3.8 Flash.",
         fallback="gemini-3.5-flash-lite",
+        supports_sampling_params=True,
     ),
     "gemini-2.5-flash-lite": ModelInfo(
         name="gemini-2.5-flash-lite",
@@ -239,6 +262,7 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         max_output_tokens=65_536,
         description="Legacy low-cost model; prefer Gemini 3.5 Flash-Lite.",
         fallback="gemini-3.5-flash-lite",
+        supports_sampling_params=True,
     ),
 }
 
@@ -380,6 +404,16 @@ def thinking_display(name: str, level: str) -> str:
     return normalized if normalized in model.thinking_levels else "n/a"
 
 
+def supports_sampling_params(name: str) -> bool:
+    """Return whether *name* honors temperature, top-p, and top-k."""
+    return resolve_model(name).supports_sampling_params
+
+
+def sampling_warning_for(name: str) -> str | None:
+    """Return a provider warning for models that accept but discourage weights."""
+    return resolve_model(name).sampling_warning
+
+
 def list_models() -> list[ModelInfo]:
     """Return all registered models in registry order."""
     return list(MODEL_REGISTRY.values())
@@ -397,6 +431,8 @@ __all__ = [
     "get_model",
     "list_models",
     "resolve_model",
+    "sampling_warning_for",
+    "supports_sampling_params",
     "supports_thinking_level",
     "thinking_display",
 ]

@@ -263,3 +263,33 @@ def test_run_warns_when_thinking_is_unsupported(
 
     assert result.exit_code == 0
     assert "does not support thinking level" in result.stderr
+
+
+def test_run_warns_when_role_weights_are_inactive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = FakeRuntime([AgentEvent(AgentEventType.DONE)])
+    runtime.settings = runtime.settings.model_copy(
+        update={"model": "gemini-3.8-flash", "role": "code"}
+    )
+    install_runtime(monkeypatch, runtime)
+
+    result = runner.invoke(app, ["run", "hi", "--role", "code"])
+
+    assert result.exit_code == 0
+    assert "Role weights are inactive" in result.stderr
+
+
+def test_run_does_not_warn_for_legacy_role_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = FakeRuntime([AgentEvent(AgentEventType.DONE)])
+    runtime.settings = runtime.settings.model_copy(
+        update={"model": "gemini-3.5-flash", "role": "code"}
+    )
+    install_runtime(monkeypatch, runtime)
+
+    result = runner.invoke(app, ["run", "hi", "--role", "code"])
+
+    assert result.exit_code == 0
+    assert "Role weights are inactive" not in result.stderr

@@ -11,6 +11,7 @@ from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
     parse_thinking_argument,
 )
+from gemini_cli.cli.notices import role_weights_notice
 from gemini_cli.cli.runtime import build_runtime
 from gemini_cli.cli.waiting import ModelWaitTracker, RichWaitIndicator
 from gemini_cli.config import Settings
@@ -59,6 +60,13 @@ def run(
         raise typer.Exit(code=exit_code)
 
 
+def _warn_if_role_weights_inactive(role: str, model: str) -> None:
+    """Report role weights that the active model ignores or discourages."""
+    notice = role_weights_notice(role, model)
+    if notice is not None:
+        typer.secho(f"Warning: {notice}", fg=typer.colors.YELLOW, err=True)
+
+
 def _warn_if_thinking_unavailable(model: str, level: str) -> None:
     """Report a thinking setting that the active model cannot honor."""
     if level == AUTO_THINKING_LEVEL or supports_thinking_level(model, level):
@@ -94,6 +102,10 @@ async def _run(
     _warn_if_thinking_unavailable(
         runtime.settings.model,
         runtime.settings.thinking_level,
+    )
+    _warn_if_role_weights_inactive(
+        runtime.settings.role,
+        runtime.settings.model,
     )
     try:
         session = Session(

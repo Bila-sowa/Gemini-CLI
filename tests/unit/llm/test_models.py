@@ -228,3 +228,45 @@ def test_thinking_display_falls_back_to_na() -> None:
     assert models.thinking_display("gemini-3.8-flash", "auto") == "auto"
     assert models.thinking_display("gemini-3.1-pro-preview", "minimal") == "n/a"
     assert models.thinking_display("gemini-2.5-flash", "high") == "n/a"
+
+
+def test_sampling_capability_matches_model_generation() -> None:
+    for name in (
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+    ):
+        assert get_model(name).supports_sampling_params is False
+
+    for name in (
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemma-4-31b-it",
+        "gemma-4-26b-a4b-it",
+    ):
+        assert get_model(name).supports_sampling_params is True
+
+
+def test_custom_models_have_no_sampling_capability() -> None:
+    assert resolve_model("my-custom-model").supports_sampling_params is False
+
+
+def test_sampling_helper_matches_registry() -> None:
+    assert models.supports_sampling_params("gemini-3.5-flash") is True
+    assert models.supports_sampling_params("gemini-3.8-flash") is False
+    assert models.supports_sampling_params("my-custom-model") is False
+
+
+def test_sampling_warning_is_only_on_provider_cautioned_models() -> None:
+    assert models.sampling_warning_for("gemini-3.1-pro-preview")
+    assert models.sampling_warning_for("gemini-3-flash-preview")
+    assert models.sampling_warning_for("gemini-3.1-flash-lite")
+    assert models.sampling_warning_for("gemini-3.5-flash") is None
+    assert models.sampling_warning_for("gemini-3.8-flash") is None

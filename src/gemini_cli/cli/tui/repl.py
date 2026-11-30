@@ -22,6 +22,7 @@ from gemini_cli.cli.command_arguments import (
     parse_role_argument,
     parse_thinking_argument,
 )
+from gemini_cli.cli.notices import role_weights_notice
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.slash_commands import (
     SLASH_COMMANDS,
@@ -221,6 +222,7 @@ async def run_repl(
         f"role: {settings.role} • thinking: {thinking}\n\n"
     )
     _warn_if_thinking_unavailable(settings.model, settings.thinking_level, write)
+    _warn_if_role_weights_inactive(settings.role, settings.model, write)
     session = Session(model=settings.model, role=settings.role)
 
     try:
@@ -286,6 +288,11 @@ async def run_repl(
                     _warn_if_thinking_unavailable(
                         runtime.settings.model,
                         runtime.settings.thinking_level,
+                        write,
+                    )
+                    _warn_if_role_weights_inactive(
+                        runtime.settings.role,
+                        runtime.settings.model,
                         write,
                     )
                 continue
@@ -445,6 +452,17 @@ def _warn_if_thinking_unavailable(
             f"Thinking level '{level}' is not supported by model {model}; "
             "the setting is saved but has no effect.\n"
         )
+
+
+def _warn_if_role_weights_inactive(
+    role: str,
+    model: str,
+    write: Callable[[str], None],
+) -> None:
+    """Explain why the active model does not apply role weights."""
+    notice = role_weights_notice(role, model)
+    if notice is not None:
+        write(f"{notice}\n")
 
 
 def _persist_choice(

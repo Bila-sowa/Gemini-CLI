@@ -62,6 +62,7 @@ gemini_cli/
 │       │   ├── __init__.py
 │       │   ├── app.py
 │       │   ├── command_arguments.py
+│       │   ├── notices.py
 │       │   ├── slash_commands.py
 │       │   ├── commands/
 │       │   │   ├── chat.py
@@ -87,6 +88,7 @@ gemini_cli/
 │       ├── llm/
 │       │   ├── __init__.py
 │       │   ├── client.py
+│       │   ├── generation.py
 │       │   ├── models.py
 │       │   ├── retry.py
 │       │   └── prompts/
@@ -172,6 +174,8 @@ The `cli` package is an adapter between users and the application core:
   `/theme` arguments. Models must be registered; roles, thinking levels, and
   themes must match the configured choices, and close misspellings receive a
   `Did you mean ...?` suggestion;
+- `notices.py` centralizes the explanation shown when a role has sampling
+  weights but the current model ignores or discourages them;
 - `commands/chat.py` starts an interactive conversation with optional
   `--model`, `--role`, and `--thinking` overrides;
 - `commands/run.py` performs a single non-interactive request with the same
@@ -206,9 +210,10 @@ runtime and are written atomically to the project `.env` file, so the next
 session starts with the same choices. `/thinking` selects `auto`, `minimal`,
 `low`, `medium`, or `high`; the status bar shows the active level as `• high`
 between the model and context fields, and shows `n/a` when the current model
-does not support the selection. The TUI treats only slash-prefixed input as a
-command; other text is sent to the agent. A non-TTY environment falls back to
-line mode.
+does not support the selection. Changing a role or model also explains when
+the current model applies the role prompt only or accepts role weights with a
+provider caveat. The TUI treats only slash-prefixed input as a command; other
+text is sent to the agent. A non-TTY environment falls back to line mode.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses
@@ -310,7 +315,11 @@ The `llm` package isolates all Gemini-specific behavior:
   behavior, such as switching from a Pro model to Flash when policy allows it.
   Each entry declares the thinking levels it supports; Gemini 3/4 families
   support `minimal`/`low`/`medium`/`high`, Gemini 3.1 Pro omits `minimal`, and
-  Gemini 2.5, Gemma, and custom models expose no thinking controls.
+  Gemini 2.5, Gemma, and custom models expose no thinking controls. Entries also
+  declare whether the model honors sampling parameters; Gemini 3.6+/4 do not,
+  while older models and Gemma do. Gemini 3.1 and Gemini 3 preview models carry
+  a provider warning because they accept sampling but recommend temperature
+  `1.0`.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
   strict for internal registry lookups;
@@ -335,6 +344,14 @@ once; a stream is never replayed, because that would duplicate emitted text.
 Fallback models receive a freshly built configuration, so a level is dropped
 or added according to the fallback model's capabilities. The setting is not a
 fine-tuning mechanism: provider weights never change.
+
+Role generation profiles live in `llm/generation.py`. Each non-basic role
+defines temperature, top-p, and top-k weights; `basic` deliberately leaves
+them unset. The client applies a profile only when the resolved model still
+honors sampling parameters. On Gemini 3.6+/4 and custom models the role
+therefore changes only the system prompt, and the CLI reports that limitation
+instead of pretending the weights took effect. The same capability check is
+re-applied to a fallback model.
 
 Gemini 3 function-call parts can carry an opaque `thought_signature`.
 `ToolCallRequest` stores it outside `repr` and `_contents_from()` puts it back
@@ -415,7 +432,9 @@ from leaking into model requests.
 The `config` package owns typed configuration and instruction discovery:
 
 - `defaults.py` contains safe built-in defaults, including available roles,
-  thinking levels, and terminal themes;
+  thinking levels, and terminal themes; role sampling profiles live in
+  `llm/generation.py` because they are model-call policy rather than startup
+  configuration;
 - `settings.py` loads and validates settings with the precedence `environment
   variables > project configuration > global configuration > defaults`, and
   validates `role`, `thinking_level`, and `theme` against their registered

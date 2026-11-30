@@ -877,3 +877,150 @@ async def test_fallback_rebuilds_thinking_for_the_fallback_model(fake_sdk) -> No
     assert primary_config.thinking_config is None
     assert fallback_config.thinking_config is not None
     assert fallback_config.thinking_config.thinking_level is types.ThinkingLevel.HIGH
+
+
+async def test_role_weights_are_sent_to_a_legacy_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.5-flash",
+        role="code",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.temperature == 0.35
+    assert config.top_p == 0.90
+    assert config.top_k == 20
+
+
+async def test_poet_weights_are_sent_to_a_legacy_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-2.5-flash",
+        role="poet",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.temperature == 1.20
+    assert config.top_p == 0.98
+    assert config.top_k == 40
+
+
+async def test_basic_role_sends_no_sampling_weights(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.5-flash",
+        role="basic",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.temperature is None
+    assert config.top_p is None
+    assert config.top_k is None
+
+
+async def test_role_weights_are_omitted_for_a_modern_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.8-flash",
+        role="code",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.temperature is None
+    assert config.top_p is None
+    assert config.top_k is None
+
+
+async def test_role_weights_are_omitted_for_a_custom_model(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="my-custom-model",
+        role="code",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_responses = [make_response(text="ok")]
+
+    await client.generate([Message(role="user", content="Hi")])
+
+    config = fake_sdk.models.generate_calls[0]["config"]
+    assert config.temperature is None
+    assert config.top_p is None
+    assert config.top_k is None
+
+
+async def test_stream_sends_role_weights(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.5-flash",
+        role="analyser",
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.chunks = [make_text_chunk("ok")]
+
+    async for _event in client.generate_stream([Message(role="user", content="Hi")]):
+        pass
+
+    config = fake_sdk.models.stream_calls[0]["config"]
+    assert config.temperature == 0.60
+    assert config.top_p == 0.90
+    assert config.top_k == 20
+
+
+async def test_fallback_adds_role_weights_for_a_legacy_fallback(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.6-flash",
+        role="code",
+        retry_attempts=1,
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_errors = [FakeApiError(500)]
+    fake_sdk.models.generate_responses = [make_response(text="from fallback")]
+
+    response = await client.generate([Message(role="user", content="Hi")])
+
+    assert response.model == "gemini-3.5-flash-lite"
+    primary_config = fake_sdk.models.generate_calls[0]["config"]
+    fallback_config = fake_sdk.models.generate_calls[1]["config"]
+    assert primary_config.temperature is None
+    assert fallback_config.temperature == 0.35
+    assert fallback_config.top_p == 0.90
+    assert fallback_config.top_k == 20
+
+
+async def test_fallback_drops_role_weights_for_a_modern_fallback(fake_sdk) -> None:
+    settings = Settings(
+        _env_file=None,
+        model="gemini-3.5-flash",
+        role="code",
+        retry_attempts=1,
+    )
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    fake_sdk.models.generate_errors = [FakeApiError(500)]
+    fake_sdk.models.generate_responses = [make_response(text="from fallback")]
+
+    response = await client.generate([Message(role="user", content="Hi")])
+
+    assert response.model == "gemini-3.6-flash"
+    primary_config = fake_sdk.models.generate_calls[0]["config"]
+    fallback_config = fake_sdk.models.generate_calls[1]["config"]
+    assert primary_config.temperature == 0.35
+    assert fallback_config.temperature is None
+    assert fallback_config.top_p is None
+    assert fallback_config.top_k is None

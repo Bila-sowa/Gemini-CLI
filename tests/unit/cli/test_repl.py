@@ -1026,6 +1026,84 @@ async def test_tui_warns_when_the_level_is_not_supported() -> None:
     )
 
 
+async def test_tui_warns_when_role_weights_are_inactive_on_start() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime(model="gemini-3.8-flash", role="code"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+
+    assert any("Role weights are inactive" in line for line in app.transcript)
+
+
+async def test_tui_does_not_warn_for_legacy_role_weights() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime(model="gemini-3.5-flash", role="code"))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+
+    assert not any("Role weights are inactive" in line for line in app.transcript)
+
+
+async def test_tui_role_change_warns_when_weights_are_inactive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime(model="gemini-3.8-flash"))
+
+    async def fake_rebuild(
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+    ) -> bool:
+        del model, thinking
+        app.runtime.settings = app.runtime.settings.model_copy(update={"role": role})
+        return True
+
+    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", *"role", "space", *"code", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert any("Role weights are inactive" in line for line in app.transcript)
+
+
+async def test_tui_model_change_warns_when_weights_become_inactive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    monkeypatch.chdir(tmp_path)
+    app = GeminiApp(FakeRuntime(model="gemini-3.5-flash", role="code"))
+
+    async def fake_rebuild(
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+    ) -> bool:
+        del role, thinking
+        app.runtime.settings = app.runtime.settings.model_copy(update={"model": model})
+        return True
+
+    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", *"model", "space", *"gemini-3.8-flash", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert any("Role weights are inactive" in line for line in app.transcript)
+
+
 async def test_tui_thinking_menu_rebuilds_and_persists(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

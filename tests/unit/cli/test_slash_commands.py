@@ -133,6 +133,32 @@ async def test_line_banner_reports_the_thinking_level() -> None:
     assert "thinking: auto" in text
 
 
+async def test_line_mode_warns_when_role_weights_are_inactive() -> None:
+    runtime = FakeRuntime(model="gemini-3.8-flash", role="code")
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/exit"]),
+        output=write,
+    )
+
+    assert "Role weights are inactive" in "".join(parts)
+
+
+async def test_line_mode_does_not_warn_for_legacy_weights() -> None:
+    runtime = FakeRuntime(model="gemini-3.5-flash", role="code")
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/exit"]),
+        output=write,
+    )
+
+    assert "Role weights are inactive" not in "".join(parts)
+
+
 async def test_line_mode_warns_when_thinking_is_unsupported() -> None:
     runtime = FakeRuntime(model="gemini-2.5-flash", thinking="high")
     write, parts = collector()

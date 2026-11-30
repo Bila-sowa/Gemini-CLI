@@ -28,6 +28,7 @@ from gemini_cli.cli.command_arguments import (
     parse_theme_argument,
     parse_thinking_argument,
 )
+from gemini_cli.cli.notices import role_weights_notice
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.slash_commands import (
     CommandAction,
@@ -237,6 +238,7 @@ class GeminiApp(App[None]):
         self._apply_theme()
         self._refresh_status()
         self._warn_if_thinking_unavailable()
+        self._warn_if_role_weights_inactive()
         self._write_assistant("Can I help you today?")
         self.query_one("#prompt", Input).focus()
 
@@ -345,6 +347,7 @@ class GeminiApp(App[None]):
                         role=selected.value
                     ):
                         self._persist_env("GEMINI_ROLE", selected.value)
+                        self._warn_if_role_weights_inactive()
             case CommandAction.THINKING:
                 if resolution.argument:
                     await self._apply_thinking_argument(resolution.argument)
@@ -385,6 +388,7 @@ class GeminiApp(App[None]):
                     ):
                         self._persist_env("GEMINI_MODEL", selected.value)
                         self._warn_if_thinking_unavailable()
+                        self._warn_if_role_weights_inactive()
             case CommandAction.AUTH:
                 selected = await self.push_screen_wait(
                     MenuScreen(AUTH_OPTIONS, "Authentication methods:", self._theme)
@@ -463,6 +467,7 @@ class GeminiApp(App[None]):
             self._persist_env("GEMINI_MODEL", value)
             self._write_info(f"Model: {value}")
             self._warn_if_thinking_unavailable()
+            self._warn_if_role_weights_inactive()
 
     async def _apply_role_argument(self, raw: str) -> None:
         """Apply a role supplied directly on the command line."""
@@ -479,6 +484,7 @@ class GeminiApp(App[None]):
         if await self._rebuild(role=value):
             self._persist_env("GEMINI_ROLE", value)
             self._write_info(f"Role: {value}")
+            self._warn_if_role_weights_inactive()
 
     async def _apply_thinking_argument(self, raw: str) -> None:
         """Apply a thinking level supplied directly on the command line."""
@@ -520,6 +526,15 @@ class GeminiApp(App[None]):
                 f"Thinking level '{level}' is not supported by model {model}; "
                 "the setting is saved but has no effect."
             )
+
+    def _warn_if_role_weights_inactive(self) -> None:
+        """Explain why the current model does not apply the role weights."""
+        notice = role_weights_notice(
+            self.runtime.settings.role,
+            self.runtime.settings.model,
+        )
+        if notice is not None:
+            self._write_info(notice)
 
     async def _apply_theme_argument(self, raw: str) -> None:
         """Apply a theme supplied directly on the command line."""

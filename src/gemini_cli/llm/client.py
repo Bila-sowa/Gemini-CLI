@@ -20,6 +20,7 @@ from google.genai import types
 
 from gemini_cli.config import Settings
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
+from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
     ToolDefinition,
@@ -490,17 +491,27 @@ class GeminiClient:
             thinking_level=types.ThinkingLevel(level.upper()),
         )
 
+    def _role_profile(self, model: ModelInfo) -> GenerationProfile:
+        """Return role weights only for models that still honor sampling."""
+        if not model.supports_sampling_params:
+            return GenerationProfile()
+        return get_generation_profile(self._settings.role)
+
     def _build_config(
         self,
         model: ModelInfo,
         system_instruction: str | None,
         tools: Sequence[ToolDefinition] | None,
     ) -> types.GenerateContentConfig:
+        profile = self._role_profile(model)
         return types.GenerateContentConfig(
             system_instruction=system_instruction or None,
             max_output_tokens=self._settings.max_output_tokens,
             tools=cast("Any", _tools_from(tools)) if tools else None,
             thinking_config=self._thinking_config(model),
+            temperature=profile.temperature,
+            top_p=profile.top_p,
+            top_k=profile.top_k,
         )
 
     async def _call_generate(
