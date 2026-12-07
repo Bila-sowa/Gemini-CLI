@@ -139,7 +139,7 @@ def test_openrouter_key_prefix_selects_openrouter() -> None:
     resolved = resolve_api_key(make_settings("sk-or-v1-example"))
 
     assert resolved.provider.id == "openrouter"
-    assert resolved.endpoint == "https://openrouter.ai/api/gemini"
+    assert resolved.endpoint == "https://openrouter.ai/api/v1"
 
 
 def test_stored_provider_is_used_with_a_keyring_key(
@@ -191,7 +191,7 @@ def test_explicit_base_url_wins_over_the_key_prefix() -> None:
 
 def test_registered_base_url_maps_back_to_its_provider() -> None:
     resolved = resolve_api_key(
-        make_settings("env-key", base_url="https://openrouter.ai/api/gemini")
+        make_settings("env-key", base_url="https://openrouter.ai/api/v1")
     )
 
     assert resolved.provider is get_provider("openrouter")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 import typer
 
 from gemini_cli.auth import (
@@ -18,8 +19,10 @@ from gemini_cli.auth.credentials_store import (
     store_provider,
 )
 from gemini_cli.config import Settings
+from gemini_cli.config.defaults import DEFAULT_REQUEST_TIMEOUT_MS
 from gemini_cli.llm import GeminiClient, LLMError
 from gemini_cli.llm.providers import (
+    ApiStyle,
     ProviderInfo,
     UnknownProviderError,
     default_provider,
@@ -36,13 +39,58 @@ def _print_error(message: str) -> None:
     typer.secho(f"Error: {message}", fg=_ERROR_COLOR, err=True)
 
 
-async def _verify_key(api_key: str, *, endpoint: str) -> None:
+async def _verify_key(api_key: str, *, provider: ProviderInfo) -> None:
+    """Verify *api_key* using the wire protocol the provider speaks."""
+    if provider.api_style == ApiStyle.OPENAI:
+        await _verify_openai_key(api_key, provider)
+    else:
+        await _verify_gemini_key(api_key, provider.base_url)
+
+
+async def _verify_gemini_key(api_key: str, endpoint: str) -> None:
+    """List models through the Gemini SDK; cheap and token-free."""
     settings = Settings(base_url=endpoint)
     client = GeminiClient(settings, api_key=api_key)
     try:
         await client.verify()
     finally:
         client.close()
+
+
+async def _verify_openai_key(
+    api_key: str,
+    provider: ProviderInfo,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> None:
+    """Check an OpenAI-compatible key with a token-free model listing.
+
+    A caller may inject *client* for tests; production code creates a
+    short-lived client with the default request timeout.
+    """
+    timeout = max(0.001, DEFAULT_REQUEST_TIMEOUT_MS / 1000)
+    owns_client = client is None
+    http = client or httpx.AsyncClient(timeout=timeout)
+    endpoint = f"{provider.base_url.rstrip('/')}/models"
+    try:
+        response = await http.get(
+            endpoint,
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+    except httpx.HTTPError as exc:
+        raise LLMError(
+            f"{provider.display_name} request failed: {type(exc).__name__}"
+        ) from exc
+    finally:
+        if owns_client:
+            await http.aclose()
+
+    if response.status_code >= 400:
+        raise LLMError(
+            f"{provider.display_name} rejected the request "
+            f"(status {response.status_code})",
+            status=response.status_code,
+        )
 
 
 async def _detect_provider(api_key: str) -> ProviderInfo:
@@ -62,7 +110,7 @@ async def _detect_provider(api_key: str) -> ProviderInfo:
     failures: list[str] = []
     for provider in ordered:
         try:
-            await _verify_key(api_key, endpoint=provider.base_url)
+            await _verify_key(api_key, provider=provider)
         except LLMError as exc:
             failures.append(f"{provider.display_name}: {exc}")
             continue
@@ -117,7 +165,7 @@ def login(
         target = explicit
         if verify:
             try:
-                asyncio.run(_verify_key(key, endpoint=target.base_url))
+                asyncio.run(_verify_key(key, provider=target))
             except LLMError as exc:
                 _print_error(
                     f"the key could not be verified for {target.display_name}: {exc}"
@@ -177,6 +225,7 @@ def status() -> None:
     typer.echo(f"Authentication: {resolved.source}")
     typer.echo("API key: set (value hidden)")
     typer.echo(f"Provider: {resolved.provider.display_name} ({resolved.provider.id})")
+    typer.echo(f"Protocol: {resolved.provider.api_style}")
     typer.echo(f"Endpoint: {resolved.endpoint}")
 
 

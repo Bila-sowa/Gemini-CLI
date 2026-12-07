@@ -7,6 +7,7 @@ import pytest
 from gemini_cli.config.defaults import DEFAULT_BASE_URL
 from gemini_cli.llm.providers import (
     PROVIDERS,
+    ApiStyle,
     UnknownProviderError,
     custom_provider,
     default_provider,
@@ -76,3 +77,20 @@ def test_custom_provider_uses_the_host_as_display_name() -> None:
     assert provider.id == "custom"
     assert provider.base_url == "https://gateway.example.com/gemini"
     assert "gateway.example.com" in provider.display_name
+
+
+def test_google_speaks_the_gemini_protocol() -> None:
+    assert get_provider("google").api_style is ApiStyle.GEMINI
+
+
+def test_openrouter_speaks_the_openai_protocol() -> None:
+    provider = get_provider("openrouter")
+
+    assert provider.api_style is ApiStyle.OPENAI
+    assert provider.base_url == "https://openrouter.ai/api/v1"
+
+
+def test_custom_gateways_default_to_the_gemini_protocol() -> None:
+    assert custom_provider("https://gateway.example.com/gemini").api_style is (
+        ApiStyle.GEMINI
+    )

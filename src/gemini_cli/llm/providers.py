@@ -8,18 +8,27 @@ hint is unknown, the login flow probes the registered endpoints in order.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from urllib.parse import urlsplit
 
 from gemini_cli.config.defaults import DEFAULT_BASE_URL
 
 
+class ApiStyle(StrEnum):
+    """Wire protocol a provider speaks."""
+
+    GEMINI = "gemini"
+    OPENAI = "openai"
+
+
 @dataclass(frozen=True)
 class ProviderInfo:
-    """One Gemini-compatible API provider."""
+    """One API provider and the protocol used to talk to it."""
 
     id: str
     display_name: str
     base_url: str
+    api_style: ApiStyle = ApiStyle.GEMINI
     key_prefixes: tuple[str, ...] = ()
 
 
@@ -33,7 +42,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
     "openrouter": ProviderInfo(
         id="openrouter",
         display_name="OpenRouter",
-        base_url="https://openrouter.ai/api/gemini",
+        base_url="https://openrouter.ai/api/v1",
+        api_style=ApiStyle.OPENAI,
         key_prefixes=("sk-or-",),
     ),
 }
@@ -94,19 +104,25 @@ def provider_for_url(url: str) -> ProviderInfo | None:
 
 
 def custom_provider(url: str) -> ProviderInfo:
-    """Describe an endpoint that is not in the registry."""
+    """Describe an endpoint that is not in the registry.
+
+    A custom ``GEMINI_BASE_URL`` is always treated as a Gemini-native gateway;
+    OpenAI-compatible endpoints are selected through a registered provider.
+    """
     normalized = url.strip().rstrip("/")
     host = urlsplit(normalized).hostname or normalized
     return ProviderInfo(
         id="custom",
         display_name=f"Custom ({host})",
         base_url=normalized,
+        api_style=ApiStyle.GEMINI,
     )
 
 
 __all__ = [
     "DEFAULT_PROVIDER_ID",
     "PROVIDERS",
+    "ApiStyle",
     "ProviderInfo",
     "UnknownProviderError",
     "custom_provider",

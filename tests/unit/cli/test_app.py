@@ -338,8 +338,8 @@ def test_login_verifies_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     verified: list[tuple[str, str]] = []
     stored: list[str] = []
 
-    async def fake_verify(key: str, *, endpoint: str) -> None:
-        verified.append((key, endpoint))
+    async def fake_verify(key: str, *, provider: object) -> None:
+        verified.append((key, provider.base_url))
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", fake_verify)
     monkeypatch.setattr(
@@ -359,8 +359,8 @@ def test_login_rejects_failed_verification(
 ) -> None:
     stored: list[str] = []
 
-    async def failing_verify(key: str, *, endpoint: str) -> None:
-        del key, endpoint
+    async def failing_verify(key: str, *, provider: object) -> None:
+        del key, provider
         raise LLMError("bad key")
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", failing_verify)
@@ -784,7 +784,7 @@ def test_config_set_blocks_base_url_in_the_project_file(
 
     result = runner.invoke(
         app,
-        ["config", "set", "base_url", "https://openrouter.ai/api/gemini"],
+        ["config", "set", "base_url", "https://openrouter.ai/api/v1"],
     )
 
     assert result.exit_code == 1
@@ -806,7 +806,7 @@ def test_config_set_writes_base_url_to_the_global_file(
             "config",
             "set",
             "base_url",
-            "https://openrouter.ai/api/gemini",
+            "https://openrouter.ai/api/v1",
             "--global",
         ],
     )
@@ -814,7 +814,7 @@ def test_config_set_writes_base_url_to_the_global_file(
     assert result.exit_code == 0
     path = tmp_path / ".gemini-cli" / "config.toml"
     document = tomllib.loads(path.read_text())
-    assert document["base_url"] == "https://openrouter.ai/api/gemini"
+    assert document["base_url"] == "https://openrouter.ai/api/v1"
 
 
 def test_login_without_verification_uses_the_key_prefix(
@@ -844,10 +844,10 @@ def test_login_probes_google_first_for_an_unknown_key(
 ) -> None:
     calls: list[str] = []
 
-    async def fake_verify(key: str, *, endpoint: str) -> None:
+    async def fake_verify(key: str, *, provider: object) -> None:
         del key
-        calls.append(endpoint)
-        if endpoint == "https://generativelanguage.googleapis.com":
+        calls.append(provider.base_url)
+        if provider.base_url == "https://generativelanguage.googleapis.com":
             raise LLMError("not a Google key")
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", fake_verify)
@@ -861,7 +861,7 @@ def test_login_probes_google_first_for_an_unknown_key(
     assert result.exit_code == 0
     assert calls == [
         "https://generativelanguage.googleapis.com",
-        "https://openrouter.ai/api/gemini",
+        "https://openrouter.ai/api/v1",
     ]
     assert _isolate_keyring == ["openrouter"]
 
@@ -872,8 +872,8 @@ def test_login_reports_when_no_provider_accepts_the_key(
 ) -> None:
     stored: list[str] = []
 
-    async def failing_verify(key: str, *, endpoint: str) -> None:
-        del key, endpoint
+    async def failing_verify(key: str, *, provider: object) -> None:
+        del key, provider
         raise LLMError("rejected")
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", failing_verify)
@@ -901,9 +901,9 @@ def test_login_provider_option_skips_detection(
 
     verified: list[str] = []
 
-    async def fake_verify(key: str, *, endpoint: str) -> None:
+    async def fake_verify(key: str, *, provider: object) -> None:
         del key
-        verified.append(endpoint)
+        verified.append(provider.base_url)
 
     monkeypatch.setattr(
         "gemini_cli.cli.commands.auth._detect_provider",
@@ -921,7 +921,7 @@ def test_login_provider_option_skips_detection(
     )
 
     assert result.exit_code == 0
-    assert verified == ["https://openrouter.ai/api/gemini"]
+    assert verified == ["https://openrouter.ai/api/v1"]
     assert _isolate_keyring == ["openrouter"]
 
 
@@ -951,7 +951,8 @@ def test_status_reports_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0
     assert "OpenRouter" in result.stdout
-    assert "https://openrouter.ai/api/gemini" in result.stdout
+    assert "openai" in result.stdout
+    assert "https://openrouter.ai/api/v1" in result.stdout
 
 
 async def test_build_runtime_uses_the_resolved_endpoint(
@@ -972,6 +973,6 @@ async def test_build_runtime_uses_the_resolved_endpoint(
 
     runtime = await build_runtime(Settings(_env_file=None, allowed_roots=[]))
     try:
-        assert runtime.settings.base_url == "https://openrouter.ai/api/gemini"
+        assert runtime.settings.base_url == "https://openrouter.ai/api/v1"
     finally:
         runtime.close()

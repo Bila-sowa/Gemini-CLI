@@ -311,9 +311,9 @@ def test_empty_base_url_means_auto_detection(value: str) -> None:
 
 
 def test_base_url_trailing_slash_is_trimmed() -> None:
-    settings = make_settings(base_url="https://openrouter.ai/api/gemini/")
+    settings = make_settings(base_url="https://openrouter.ai/api/v1/")
 
-    assert settings.base_url == "https://openrouter.ai/api/gemini"
+    assert settings.base_url == "https://openrouter.ai/api/v1"
 
 
 @pytest.mark.parametrize(

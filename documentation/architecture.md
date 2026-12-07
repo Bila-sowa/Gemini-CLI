@@ -332,15 +332,20 @@ The `llm` package isolates all Gemini-specific behavior:
 - `prompts/templates/` stores version-controlled Jinja templates for reusable
   prompts.
 
-`llm/providers.py` is the registry of Gemini-compatible endpoints. The CLI
-detects the provider from the API key: an `AIza…` key selects Google, an
-`sk-or-…` key selects OpenRouter, and an unrecognised prefix is probed against
-the registered endpoints during `login` (Google first). The detected provider
-is stored next to the key in the keyring; `login --provider` overrides the
-choice explicitly. `GEMINI_BASE_URL` is an optional escape hatch for custom
-gateways and wins over detection. Settings accept an empty value (auto-detect)
-and reject malformed, credential-bearing, or query-bearing overrides before a
-request is made. Models discovered from the endpoint keep the same Gemini wire
+`llm/providers.py` is the registry of API providers. Each entry declares the
+wire protocol it speaks (`api_style`): Google and custom gateways use the
+Gemini-native API, while OpenRouter uses its OpenAI-compatible
+`https://openrouter.ai/api/v1` endpoint. The CLI detects the provider from the
+API key: an `AIza…` key selects Google, an `sk-or-…` key selects OpenRouter, and
+an unrecognised prefix is probed against the registered endpoints during
+`login` (Google first). Verification follows the provider's protocol: Gemini
+lists models through the SDK, OpenAI-compatible providers list `/models` with a
+Bearer token. The detected provider is stored next to the key in the keyring;
+`login --provider` overrides the choice explicitly. `GEMINI_BASE_URL` is an
+optional escape hatch for custom gateways and wins over detection; a custom URL
+is always treated as Gemini-native. Settings accept an empty value
+(auto-detect) and reject malformed, credential-bearing, or query-bearing
+overrides before a request is made. Models discovered from the endpoint keep the same Gemini wire
 protocol and tool-call flow; only the endpoint changes. Discovery is explicit
 — `/model` in the TUI and the line-mode `/model` command query the endpoint and
 register Gemini/Gemma names — and a failed lookup is reported without breaking
@@ -441,8 +446,9 @@ as normal tool results so the agent can recover safely.
 The `auth` package supports Google OAuth and API-key authentication.
 `api_key.py` resolves the key and decides the endpoint with the precedence
 `GEMINI_BASE_URL` > stored provider > key prefix > Google. `commands/auth.py`
-performs the login-time probe when the prefix is unknown and stores the
-resulting provider id. `credentials_store.py` is the only component responsible
+performs the login-time probe when the prefix is unknown, using the Gemini
+`models.list` call or an OpenAI-compatible `GET /models` with Bearer auth
+depending on the provider's `api_style`, then stores the resulting provider id. `credentials_store.py` is the only component responsible
 for persistent secret storage and should use the operating system keyring where
 available. It stores the key and the provider id in separate keyring slots;
 neither tokens nor provider metadata are written to source-controlled

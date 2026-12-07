@@ -39,6 +39,7 @@ from gemini_cli.llm.models import (
 from gemini_cli.llm.providers import (
     DEFAULT_PROVIDER_ID,
     PROVIDERS,
+    ApiStyle,
     ProviderInfo,
     UnknownProviderError,
     custom_provider,
@@ -56,6 +57,7 @@ __all__ = [
     "MODEL_REGISTRY",
     "PROVIDERS",
     "ROLE_GENERATION_PROFILES",
+    "ApiStyle",
     "GeminiClient",
     "GenerationProfile",
     "LLMError",

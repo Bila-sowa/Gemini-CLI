@@ -1038,13 +1038,13 @@ def test_create_client_passes_the_configured_base_url(
 
     monkeypatch.setattr(client_module.genai, "Client", fake_client)
     configured = settings.model_copy(
-        update={"base_url": "https://openrouter.ai/api/gemini"}
+        update={"base_url": "https://openrouter.ai/api/v1"}
     )
 
     client_module._create_client(configured, TEST_KEY)
 
     assert captured["api_key"] == TEST_KEY
-    assert captured["http_options"].base_url == "https://openrouter.ai/api/gemini"
+    assert captured["http_options"].base_url == "https://openrouter.ai/api/v1"
 
 
 async def test_list_available_models_registers_gemini_models(
