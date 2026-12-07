@@ -80,6 +80,7 @@ from gemini_cli.llm import (
     LLMError,
     ToolCallRequest,
     UnknownModelError,
+    is_model_supported,
     supports_thinking_level,
     thinking_display,
 )
@@ -467,6 +468,11 @@ class GeminiApp(App[None]):
             self._write_info(
                 f"Discovered {len(discovered)} model(s) from "
                 f"{self.runtime.settings.base_url}."
+            )
+        current = self.runtime.settings.model
+        if not is_model_supported(current):
+            self._write_info(
+                f"Note: {current} is not offered by {self.runtime.settings.base_url}."
             )
 
     async def _apply_model_argument(self, raw: str) -> None:

@@ -52,6 +52,7 @@ from gemini_cli.llm import (
     MODEL_REGISTRY,
     LLMError,
     UnknownModelError,
+    supported_models,
     supports_thinking_level,
     thinking_display,
 )
@@ -155,23 +156,28 @@ def thinking_options() -> tuple[MenuOption, ...]:
 
 
 def model_options(current: str | None = None) -> tuple[MenuOption, ...]:
-    """Selection entries for every registered model and the current one."""
+    """Selection entries for the models the active endpoint offers.
+
+    Built-in models the endpoint did not report are hidden. The configured
+    model is always kept so the menu can show the current selection and its
+    status even when the endpoint no longer offers it.
+    """
     options = [
         MenuOption(
             value=model.name,
             label=model.display_name,
             description=model.description,
         )
-        for model in MODEL_REGISTRY.values()
+        for model in supported_models()
     ]
-    if current and current not in MODEL_REGISTRY:
-        options.append(
-            MenuOption(
-                value=current,
-                label=f"{current} (current custom model)",
-                description="Configured custom model.",
-            )
-        )
+    if current and current not in {option.value for option in options}:
+        if current in MODEL_REGISTRY:
+            label = f"{current} (current model)"
+            description = "Configured model; the endpoint did not report it."
+        else:
+            label = f"{current} (current custom model)"
+            description = "Configured custom model."
+        options.append(MenuOption(value=current, label=label, description=description))
     return tuple(options)
 
 

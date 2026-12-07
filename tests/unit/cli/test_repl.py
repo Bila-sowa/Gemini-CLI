@@ -1578,3 +1578,22 @@ async def test_tui_model_menu_discovers_endpoint_models() -> None:
         await pilot.pause()
 
     assert runtime.client.discoveries == 1
+
+
+def test_model_options_hide_models_the_endpoint_does_not_report() -> None:
+    from gemini_cli.llm import register_discovered_models
+
+    register_discovered_models(["gemini-3.8-flash"])
+
+    assert {option.value for option in model_options()} == {"gemini-3.8-flash"}
+
+
+def test_model_options_keep_an_unsupported_current_model() -> None:
+    from gemini_cli.llm import register_discovered_models
+
+    register_discovered_models(["gemini-3.8-flash"])
+
+    options = model_options("gemini-4-argon")
+
+    assert options[-1].value == "gemini-4-argon"
+    assert "current model" in options[-1].label

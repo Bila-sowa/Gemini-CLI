@@ -270,3 +270,48 @@ def test_sampling_warning_is_only_on_provider_cautioned_models() -> None:
     assert models.sampling_warning_for("gemini-3.1-flash-lite")
     assert models.sampling_warning_for("gemini-3.5-flash") is None
     assert models.sampling_warning_for("gemini-3.8-flash") is None
+
+
+def test_supported_models_are_unfiltered_before_discovery() -> None:
+    assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)
+
+
+def test_endpoint_catalog_hides_unreported_builtins() -> None:
+    models.register_discovered_models(
+        [
+            "gemini-3.8-flash",
+            "gemini-9-flash-preview",
+            "text-embedding-004",
+        ]
+    )
+
+    assert [model.name for model in models.supported_models()] == [
+        "gemini-3.8-flash",
+        "gemini-9-flash-preview",
+    ]
+    assert models.is_model_supported("gemini-3.8-flash") is True
+    assert models.is_model_supported("gemini-9-flash-preview") is True
+    assert models.is_model_supported("gemini-4-argon") is False
+
+
+def test_empty_catalog_does_not_hide_every_model() -> None:
+    models.register_discovered_models([])
+    models.register_discovered_models(["text-embedding-004"])
+
+    assert len(models.supported_models()) == len(MODEL_REGISTRY)
+
+
+def test_clear_resets_the_endpoint_catalog() -> None:
+    models.register_discovered_models(["gemini-3.8-flash"])
+    models.clear_discovered_models()
+
+    assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)
+
+
+def test_catalog_with_only_builtins_is_still_cleared() -> None:
+    models.register_discovered_models(["gemini-3.8-flash"])
+    assert len(models.supported_models()) == 1
+
+    models.clear_discovered_models()
+
+    assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)

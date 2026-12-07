@@ -272,6 +272,11 @@ BUILTIN_MODEL_REGISTRY: dict[str, ModelInfo] = {
 # metadata or introduce a fallback chain for a provider-specific name.
 _discovered_models: dict[str, ModelInfo] = {}
 
+# Names the active endpoint reported. ``None`` means discovery has not produced
+# a usable answer yet, so every known model is offered. Once a non-empty catalog
+# arrives, the model menu is restricted to it.
+_endpoint_models: frozenset[str] | None = None
+
 # Every model the application knows about right now: the built-in registry plus
 # models discovered from the configured endpoint. The dict is updated in place
 # so modules that imported it keep seeing the current view.
@@ -393,24 +398,28 @@ def is_discovered_model(name: str) -> bool:
 
 
 def register_discovered_models(names: Iterable[str]) -> list[str]:
-    """Add Gemini-family model names reported by the active endpoint.
+    """Record the Gemini-family model names reported by the active endpoint.
 
-    Built-in entries keep their published metadata and fallback chain. Unknown
-    probes, malformed names, and non-Gemini families are ignored so a provider
-    catalogue cannot flood the model menu.
+    Built-in entries keep their published metadata and fallback chain; names
+    that are not built in are added to the discovered registry with generic
+    metadata. Non-Gemini families, malformed names, and empty catalogs are
+    ignored, so a provider catalogue can neither flood the model menu nor hide
+    every built-in model by returning nothing usable.
 
     Returns:
         The names that were added to the discovered registry.
     """
+    reported: list[str] = []
     added: list[str] = []
     for name in names:
         candidate = name.strip()
-        if candidate in BUILTIN_MODEL_REGISTRY or candidate in _discovered_models:
-            continue
         if not _is_valid_custom_model_name(candidate):
             continue
         lowered = candidate.lower()
         if "gemini" not in lowered and "gemma" not in lowered:
+            continue
+        reported.append(candidate)
+        if candidate in BUILTIN_MODEL_REGISTRY or candidate in _discovered_models:
             continue
         _discovered_models[candidate] = ModelInfo(
             name=candidate,
@@ -423,17 +432,47 @@ def register_discovered_models(names: Iterable[str]) -> list[str]:
         )
         added.append(candidate)
 
+    if not reported:
+        return []
+
+    global _endpoint_models
+    _endpoint_models = frozenset(reported)
     if added:
         _refresh_registry_view()
     return added
 
 
 def clear_discovered_models() -> None:
-    """Forget every discovered model, for example when the endpoint changes."""
-    if not _discovered_models:
+    """Forget every discovered model and the endpoint catalog."""
+    global _endpoint_models
+    if not _discovered_models and _endpoint_models is None:
         return
     _discovered_models.clear()
+    _endpoint_models = None
     _refresh_registry_view()
+
+
+def is_model_supported(name: str) -> bool:
+    """Return whether the active endpoint offers *name*.
+
+    Before a catalog is known every registered model counts as supported, so
+    the menu stays usable when discovery is unavailable.
+    """
+    if _endpoint_models is None:
+        return name in MODEL_REGISTRY
+    return name in _endpoint_models
+
+
+def supported_models() -> list[ModelInfo]:
+    """Return the models the active endpoint offers, in registry order.
+
+    The built-in registry defines the offering; entries the endpoint did not
+    report are hidden from selection UIs. Before discovery every model is
+    returned so the application works without a catalog endpoint.
+    """
+    if _endpoint_models is None:
+        return list(MODEL_REGISTRY.values())
+    return [model for name, model in MODEL_REGISTRY.items() if name in _endpoint_models]
 
 
 def get_fallback(name: str) -> ModelInfo | None:
@@ -504,10 +543,12 @@ __all__ = [
     "get_fallback",
     "get_model",
     "is_discovered_model",
+    "is_model_supported",
     "list_models",
     "register_discovered_models",
     "resolve_model",
     "sampling_warning_for",
+    "supported_models",
     "supports_sampling_params",
     "supports_thinking_level",
     "thinking_display",

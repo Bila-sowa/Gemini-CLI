@@ -344,7 +344,11 @@ request is made. Models discovered from the endpoint keep the same Gemini wire
 protocol and tool-call flow; only the endpoint changes. Discovery is explicit
 — `/model` in the TUI and the line-mode `/model` command query the endpoint and
 register Gemini/Gemma names — and a failed lookup is reported without breaking
-the session.
+the session. The built-in registry remains the source of model metadata, but
+once the endpoint reports a non-empty catalog the model menu is restricted to
+it: built-ins the provider does not offer are hidden, while the currently
+configured model stays visible with a warning. An empty or failed catalog
+leaves every built-in available so the application keeps working offline.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors

@@ -1,3 +1,3 @@
 """Gemini CLI — A Gemini-first command-line agent for everyday work."""
 
-__version__ = "0.52.0"
+__version__ = "0.53.0"

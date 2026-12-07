@@ -69,7 +69,7 @@ The intended distinction is the combination of product focus and architecture:
   Gemini-compatible endpoints when the prefix is unfamiliar, so `BASE_URL` is
   optional. `--provider` overrides detection, and `GEMINI_BASE_URL` remains
   available for custom gateways. Opening `/model` discovers the Gemini models
-  the active endpoint exposes.
+  the active endpoint exposes and hides built-in models it does not offer.
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such
