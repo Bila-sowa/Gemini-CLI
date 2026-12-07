@@ -18,7 +18,7 @@ from gemini_cli.config.defaults import PROJECT_CONFIG_FILE_NAME
 from gemini_cli.config.settings import global_config_path
 
 _ERROR_COLOR = typer.colors.RED
-_BLOCKED_FIELDS = frozenset({"api_key", "allowed_roots"})
+_BLOCKED_FIELDS = frozenset({"api_key", "allowed_roots", "base_url"})
 _BOOL_FIELDS = frozenset({"telemetry_enabled"})
 _INT_FIELDS = frozenset(
     {
@@ -68,11 +68,13 @@ def set_value(
     ),
 ) -> None:
     """Write one setting to the project or global configuration."""
-    if key in _BLOCKED_FIELDS:
-        _print_error(
-            f"'{key}' cannot be written by this command. "
-            "Use the environment, the keyring, or the config file directly."
+    if key in _BLOCKED_FIELDS and not (key == "base_url" and global_):
+        hint = (
+            "Use the environment or the keyring."
+            if key == "api_key"
+            else "Use --global or the environment."
         )
+        _print_error(f"'{key}' cannot be written by this command. {hint}")
         raise typer.Exit(code=1)
 
     if key not in Settings.model_fields:

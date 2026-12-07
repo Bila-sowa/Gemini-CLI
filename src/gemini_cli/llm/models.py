@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -75,7 +75,7 @@ class ModelInfo:
 # Limits are taken from the published model cards (November 2026). Gemma
 # entries use the open-model context and output limits. The 2.5 entries remain
 # available for existing users but are marked as legacy.
-MODEL_REGISTRY: dict[str, ModelInfo] = {
+BUILTIN_MODEL_REGISTRY: dict[str, ModelInfo] = {
     "gemini-4-argon": ModelInfo(
         name="gemini-4-argon",
         display_name="Gemini 4 Argon",
@@ -267,13 +267,36 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
 }
 
 
+# Models reported by the active endpoint at runtime. They are kept separate
+# from the built-in registry so discovery can never overwrite published
+# metadata or introduce a fallback chain for a provider-specific name.
+_discovered_models: dict[str, ModelInfo] = {}
+
+# Every model the application knows about right now: the built-in registry plus
+# models discovered from the configured endpoint. The dict is updated in place
+# so modules that imported it keep seeing the current view.
+MODEL_REGISTRY: dict[str, ModelInfo] = dict(BUILTIN_MODEL_REGISTRY)
+
+
+def _refresh_registry_view() -> None:
+    """Rebuild :data:`MODEL_REGISTRY` in place after discovery changes."""
+    MODEL_REGISTRY.clear()
+    MODEL_REGISTRY.update(BUILTIN_MODEL_REGISTRY)
+    MODEL_REGISTRY.update(_discovered_models)
+
+
 class UnknownModelError(ValueError):
     """Raised when a model name is empty, malformed, or not registered."""
 
     def __init__(self, name: str) -> None:
-        available = ", ".join(sorted(MODEL_REGISTRY))
+        available = ", ".join(sorted(_all_model_names()))
         super().__init__(f"Unknown model '{name}'. Available: {available}")
         self.name = name
+
+
+def _all_model_names() -> set[str]:
+    """Return every known model name, built-in and discovered."""
+    return {*BUILTIN_MODEL_REGISTRY, *_discovered_models}
 
 
 @dataclass(frozen=True)
@@ -364,6 +387,55 @@ def resolve_model(name: str) -> ModelInfo:
     )
 
 
+def is_discovered_model(name: str) -> bool:
+    """Return whether *name* was reported by the configured endpoint."""
+    return name in _discovered_models
+
+
+def register_discovered_models(names: Iterable[str]) -> list[str]:
+    """Add Gemini-family model names reported by the active endpoint.
+
+    Built-in entries keep their published metadata and fallback chain. Unknown
+    probes, malformed names, and non-Gemini families are ignored so a provider
+    catalogue cannot flood the model menu.
+
+    Returns:
+        The names that were added to the discovered registry.
+    """
+    added: list[str] = []
+    for name in names:
+        candidate = name.strip()
+        if candidate in BUILTIN_MODEL_REGISTRY or candidate in _discovered_models:
+            continue
+        if not _is_valid_custom_model_name(candidate):
+            continue
+        lowered = candidate.lower()
+        if "gemini" not in lowered and "gemma" not in lowered:
+            continue
+        _discovered_models[candidate] = ModelInfo(
+            name=candidate,
+            display_name=candidate,
+            tier=ModelTier.FLASH,
+            context_window=CUSTOM_MODEL_CONTEXT_WINDOW,
+            max_output_tokens=CUSTOM_MODEL_MAX_OUTPUT_TOKENS,
+            description="Model discovered from the configured API endpoint.",
+            fallback=None,
+        )
+        added.append(candidate)
+
+    if added:
+        _refresh_registry_view()
+    return added
+
+
+def clear_discovered_models() -> None:
+    """Forget every discovered model, for example when the endpoint changes."""
+    if not _discovered_models:
+        return
+    _discovered_models.clear()
+    _refresh_registry_view()
+
+
 def get_fallback(name: str) -> ModelInfo | None:
     """Resolve the single fallback link for *name*.
 
@@ -420,6 +492,7 @@ def list_models() -> list[ModelInfo]:
 
 
 __all__ = [
+    "BUILTIN_MODEL_REGISTRY",
     "CUSTOM_MODEL_CONTEXT_WINDOW",
     "CUSTOM_MODEL_MAX_OUTPUT_TOKENS",
     "MODEL_REGISTRY",
@@ -427,9 +500,12 @@ __all__ = [
     "ModelTier",
     "ToolDefinition",
     "UnknownModelError",
+    "clear_discovered_models",
     "get_fallback",
     "get_model",
+    "is_discovered_model",
     "list_models",
+    "register_discovered_models",
     "resolve_model",
     "sampling_warning_for",
     "supports_sampling_params",

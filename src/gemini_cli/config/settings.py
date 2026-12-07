@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import (
@@ -42,7 +43,9 @@ logger = logging.getLogger(__name__)
 # Project configuration files are untrusted input: they live in a checkout that
 # may come from anywhere. They may tune behavior, but must not widen filesystem
 # access or inject credentials.
-PROJECT_CONFIG_BLOCKED_FIELDS: frozenset[str] = frozenset({"api_key", "allowed_roots"})
+PROJECT_CONFIG_BLOCKED_FIELDS: frozenset[str] = frozenset(
+    {"api_key", "allowed_roots", "base_url"}
+)
 
 
 def project_config_path() -> Path:
@@ -84,9 +87,9 @@ class Settings(BaseSettings):
     6. Global ``~/.gemini-cli/config.toml``.
     7. Built-in defaults from :mod:`gemini_cli.config.defaults`.
 
-    The project-level file may not set ``api_key`` or ``allowed_roots``;
-    see :data:`PROJECT_CONFIG_BLOCKED_FIELDS`. TOML files use field names,
-    for example ``model = "gemini-3.8-flash"``.
+    The project-level file may not set ``api_key``, ``base_url``, or
+    ``allowed_roots``; see :data:`PROJECT_CONFIG_BLOCKED_FIELDS`. TOML files
+    use field names, for example ``model = "gemini-3.8-flash"``.
     """
 
     model_config = SettingsConfigDict(
@@ -100,6 +103,13 @@ class Settings(BaseSettings):
 
     # --- API ---
     api_key: str = Field(default="", repr=False, description="Gemini API key.")
+    base_url: str = Field(
+        default="",
+        description=(
+            "Optional Gemini-compatible API endpoint override. Empty means the "
+            "provider is detected from the API key."
+        ),
+    )
     model: str = Field(default=DEFAULT_MODEL)
     request_timeout_ms: int = Field(default=DEFAULT_REQUEST_TIMEOUT_MS, gt=0)
     retry_attempts: int = Field(default=DEFAULT_RETRY_ATTEMPTS, ge=0, le=10)
@@ -129,6 +139,39 @@ class Settings(BaseSettings):
 
     # --- Telemetry ---
     telemetry_enabled: bool = Field(default=DEFAULT_TELEMETRY_ENABLED)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        """Normalize an optional API base URL and reject unusable values.
+
+        An empty value means "detect the provider from the API key". A
+        non-empty override must be an absolute HTTP(S) URL without embedded
+        credentials, query, or fragment, so the SDK can append provider paths
+        safely.
+        """
+        normalized = value.strip()
+        if not normalized:
+            return ""
+
+        parts = urlsplit(normalized)
+        if parts.scheme not in {"http", "https"}:
+            msg = (
+                f"GEMINI_BASE_URL must start with http:// or https://, "
+                f"got '{normalized}'."
+            )
+            raise ValueError(msg)
+        if not parts.hostname:
+            msg = f"GEMINI_BASE_URL has no host: '{normalized}'."
+            raise ValueError(msg)
+        if parts.username or parts.password:
+            msg = "GEMINI_BASE_URL must not contain embedded credentials."
+            raise ValueError(msg)
+        if parts.query or parts.fragment:
+            msg = "GEMINI_BASE_URL must not contain a query string or fragment."
+            raise ValueError(msg)
+
+        return normalized.rstrip("/")
 
     @field_validator("role")
     @classmethod

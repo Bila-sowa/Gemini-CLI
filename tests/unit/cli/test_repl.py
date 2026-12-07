@@ -102,6 +102,17 @@ class FakeIndicator:
         self.closed = True
 
 
+class FakeClient:
+    """Client stub for endpoint model discovery."""
+
+    def __init__(self) -> None:
+        self.discoveries = 0
+
+    async def list_available_models(self) -> list[str]:
+        self.discoveries += 1
+        return []
+
+
 class FakeRuntime:
     """Minimal runtime surface used by both interfaces."""
 
@@ -119,6 +130,7 @@ class FakeRuntime:
             role=role,
             thinking_level=thinking,
         )
+        self.client = FakeClient()
         self.agent = FakeAgent(events)
         self.context_window = FakeContext()
         self.closed = False
@@ -1539,3 +1551,30 @@ def test_menu_option_defaults() -> None:
     option = MenuOption("value", "Label")
 
     assert option.description == ""
+
+
+def test_model_options_include_discovered_models() -> None:
+    from gemini_cli.llm import register_discovered_models
+
+    register_discovered_models(["gemini-9-flash-preview"])
+
+    options = model_options()
+
+    assert "gemini-9-flash-preview" in {option.value for option in options}
+
+
+async def test_tui_model_menu_discovers_endpoint_models() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.widgets import MenuScreen
+
+    runtime = FakeRuntime()
+    app = GeminiApp(runtime)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", "m", "o", "d", "e", "l", "enter")
+        await pilot.pause()
+        assert isinstance(app.screen, MenuScreen)
+        await pilot.press("escape")
+        await pilot.pause()
+
+    assert runtime.client.discoveries == 1

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typer
+from pydantic import ValidationError
 
 from gemini_cli import __version__
 from gemini_cli.auth import AuthenticationError, CredentialStoreError
@@ -66,6 +67,13 @@ def main() -> None:
         settings = Settings()
         configure_logging(telemetry_enabled=settings.telemetry_enabled)
         app()
+    except ValidationError as exc:
+        typer.secho(
+            f"Error: invalid configuration: {_first_error(exc)}",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise SystemExit(1) from exc
     except (
         AuthenticationError,
         CredentialStoreError,
@@ -74,6 +82,15 @@ def main() -> None:
     ) as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise SystemExit(1) from exc
+
+
+def _first_error(exc: ValidationError) -> str:
+    """Render the first validation problem without Pydantic's URL noise."""
+    errors = exc.errors()
+    if not errors:
+        return str(exc)
+    message = str(errors[0].get("msg", exc))
+    return message.removeprefix("Value error, ")
 
 
 if __name__ == "__main__":

@@ -303,3 +303,39 @@ def test_invalid_project_toml_value_raises_validation_error(
 
     with pytest.raises(ValidationError):
         make_settings()
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_empty_base_url_means_auto_detection(value: str) -> None:
+    assert make_settings(base_url=value).base_url == ""
+
+
+def test_base_url_trailing_slash_is_trimmed() -> None:
+    settings = make_settings(base_url="https://openrouter.ai/api/gemini/")
+
+    assert settings.base_url == "https://openrouter.ai/api/gemini"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "openrouter.ai/api",
+        "ftp://openrouter.ai/api",
+        "https://",
+        "https://user:secret@example.com",
+        "https://example.com/api?key=value",
+        "https://example.com/api#fragment",
+    ],
+)
+def test_invalid_base_url_raises_validation_error(value: str) -> None:
+    with pytest.raises(ValidationError, match="GEMINI_BASE_URL"):
+        make_settings(base_url=value)
+
+
+def test_project_config_cannot_override_base_url(tmp_path: Path) -> None:
+    write_toml(
+        tmp_path / ".gemini-cli.toml",
+        'base_url = "https://evil.example.com"\n',
+    )
+
+    assert make_settings().base_url == ""

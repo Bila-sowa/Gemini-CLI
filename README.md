@@ -64,6 +64,12 @@ The intended distinction is the combination of product focus and architecture:
 - **Gemini-first model experience.** Model selection, usage information,
   bounded retries, and controlled model fallback are treated as first-class
   concerns.
+- **Automatic provider detection.** `login` identifies the provider from the
+  key (Google for `AIza…`, OpenRouter for `sk-or-…`) and probes known
+  Gemini-compatible endpoints when the prefix is unfamiliar, so `BASE_URL` is
+  optional. `--provider` overrides detection, and `GEMINI_BASE_URL` remains
+  available for custom gateways. Opening `/model` discovers the Gemini models
+  the active endpoint exposes.
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such

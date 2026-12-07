@@ -4,6 +4,9 @@ from __future__ import annotations
 
 # Model defaults
 DEFAULT_MODEL: str = "gemini-3.8-flash"
+# Google Generative Language endpoint. It is the default provider when the API
+# key does not identify a different provider; GEMINI_BASE_URL can override it.
+DEFAULT_BASE_URL: str = "https://generativelanguage.googleapis.com"
 DEFAULT_REQUEST_TIMEOUT_MS: int = 60_000
 DEFAULT_RETRY_ATTEMPTS: int = 3
 

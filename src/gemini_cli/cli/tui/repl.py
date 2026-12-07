@@ -50,6 +50,7 @@ from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
 from gemini_cli.llm import (
     MODEL_REGISTRY,
+    LLMError,
     UnknownModelError,
     supports_thinking_level,
     thinking_display,
@@ -241,7 +242,7 @@ async def run_repl(
 
             command = parse_slash_command(message)
             if command is not None:
-                outcome = _handle_slash(
+                outcome = await _handle_slash(
                     resolve_command(command),
                     runtime,
                     session,
@@ -309,7 +310,7 @@ async def run_repl(
         runtime.close()
 
 
-def _handle_slash(
+async def _handle_slash(
     resolution: ResolvedCommand | CommandProblem,
     runtime: CliRuntime,
     session: Session,
@@ -358,6 +359,14 @@ def _handle_slash(
                 else:
                     return ReplOutcome(session, model=value)
             else:
+                try:
+                    discovered = await runtime.client.list_available_models()
+                except LLMError as exc:
+                    write(f"Could not discover models: {exc}\n")
+                else:
+                    if discovered:
+                        names = ", ".join(discovered)
+                        write(f"Discovered models: {names}\n")
                 write(
                     "/model needs the full-screen UI for the menu. "
                     "Use /model <name> in line mode.\n"

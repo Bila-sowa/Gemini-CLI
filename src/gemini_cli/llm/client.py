@@ -26,6 +26,7 @@ from gemini_cli.llm.models import (
     ToolDefinition,
     UnknownModelError,
     get_fallback,
+    register_discovered_models,
     resolve_model,
 )
 from gemini_cli.llm.retry import RetryPolicy, status_code, with_retry
@@ -113,9 +114,56 @@ class LLMError(RuntimeError):
 
 
 def _create_client(settings: Settings, api_key: str) -> genai.Client:
-    """Build the SDK client; isolated so tests can substitute a fake."""
-    http_options = types.HttpOptions(timeout=settings.request_timeout_ms)
+    """Build the SDK client; isolated so tests can substitute a fake.
+
+    ``base_url`` comes from validated settings, so the SDK talks to Google by
+    default and to a Gemini-compatible provider when the user overrides it.
+    """
+    http_options = types.HttpOptions(
+        timeout=settings.request_timeout_ms,
+        base_url=settings.base_url or None,
+    )
     return genai.Client(api_key=api_key, http_options=http_options)
+
+
+# Capabilities that look like a chat/coding model in a provider catalogue.
+_IGNORED_MODEL_MARKERS = ("embedding", "tts", "image", "imagen")
+
+
+def _entry_field(entry: object, key: str) -> object:
+    """Read *key* from an SDK model object or a plain mapping."""
+    if isinstance(entry, dict):
+        return entry.get(key)
+    return getattr(entry, key, None)
+
+
+async def _model_names(page: Any) -> list[str]:
+    """Collect model names from an SDK pager or a fixed page."""
+    if hasattr(page, "__aiter__"):
+        entries = [entry async for entry in page]
+    else:
+        entries = list(getattr(page, "page", None) or [])
+
+    names: list[str] = []
+    for entry in entries:
+        raw = _entry_field(entry, "name")
+        if not isinstance(raw, str) or not raw:
+            continue
+
+        actions = _entry_field(entry, "supported_actions")
+        if (
+            isinstance(actions, (list, tuple, set))
+            and actions
+            and "generateContent" not in actions
+        ):
+            continue
+
+        name = raw.removeprefix("models/")
+        lowered = name.lower()
+        if any(marker in lowered for marker in _IGNORED_MODEL_MARKERS):
+            continue
+        names.append(name)
+    return names
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -475,6 +523,27 @@ class GeminiClient:
                 )
         except Exception as exc:
             raise _to_llm_error(exc) from exc
+
+    async def list_available_models(self) -> list[str]:
+        """Discover Gemini models exposed by the configured endpoint.
+
+        The Google SDK prefixes names with ``models/``; the prefix is removed so
+        the result can be used directly as ``GEMINI_MODEL``. Only Gemini-family
+        names that are not already built in are registered.
+
+        Raises:
+            LLMError: if the endpoint cannot be queried.
+        """
+        try:
+            async with asyncio.timeout(self._timeout_seconds()):
+                page = await self._sdk_client().aio.models.list(
+                    config=cast("Any", {"page_size": 1000}),
+                )
+                names = await _model_names(page)
+        except Exception as exc:
+            raise _to_llm_error(exc) from exc
+
+        return register_discovered_models(names)
 
     def _retry_policy(self) -> RetryPolicy:
         return RetryPolicy(max_attempts=max(1, self._settings.retry_attempts))

@@ -11,6 +11,7 @@ from gemini_cli.auth import AuthenticationError, CredentialStoreError
 from gemini_cli.auth import api_key as api_key_module
 from gemini_cli.auth.api_key import ResolvedApiKey, resolve_api_key
 from gemini_cli.config import Settings
+from gemini_cli.llm.providers import get_provider
 
 
 @pytest.fixture(autouse=True)
@@ -26,11 +27,12 @@ def _isolated_settings(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(api_key_module, "load_provider_id", lambda: None)
 
 
-def make_settings(configured_key: str = "") -> Settings:
+def make_settings(configured_key: str = "", **overrides: object) -> Settings:
     """Build settings without reading a developer's local ``.env`` file."""
-    return Settings(_env_file=None, api_key=configured_key)
+    return Settings(_env_file=None, api_key=configured_key, **overrides)
 
 
 def test_settings_key_wins_and_keyring_is_not_queried(
@@ -118,3 +120,78 @@ def test_repr_does_not_expose_the_key() -> None:
     resolved = ResolvedApiKey(key="super-secret-key", source="environment")
 
     assert "super-secret-key" not in repr(resolved)
+
+
+def test_default_provider_is_google_for_an_unknown_prefix() -> None:
+    resolved = resolve_api_key(make_settings("env-key"))
+
+    assert resolved.provider.id == "google"
+    assert resolved.endpoint == "https://generativelanguage.googleapis.com"
+
+
+def test_google_key_prefix_selects_google() -> None:
+    resolved = resolve_api_key(make_settings("AIzaSyExample"))
+
+    assert resolved.provider.id == "google"
+
+
+def test_openrouter_key_prefix_selects_openrouter() -> None:
+    resolved = resolve_api_key(make_settings("sk-or-v1-example"))
+
+    assert resolved.provider.id == "openrouter"
+    assert resolved.endpoint == "https://openrouter.ai/api/gemini"
+
+
+def test_stored_provider_is_used_with_a_keyring_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_key_module, "load_api_key", lambda: "stored-key")
+    monkeypatch.setattr(api_key_module, "load_provider_id", lambda: "openrouter")
+
+    resolved = resolve_api_key(make_settings())
+
+    assert resolved.provider.id == "openrouter"
+
+
+def test_environment_key_ignores_stored_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_provider_call() -> str | None:
+        raise AssertionError("stored provider must not be read for env keys")
+
+    monkeypatch.setattr(api_key_module, "load_provider_id", unexpected_provider_call)
+
+    resolved = resolve_api_key(make_settings("env-key"))
+
+    assert resolved.provider.id == "google"
+
+
+def test_unknown_stored_provider_falls_back_to_the_key_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_key_module, "load_api_key", lambda: "sk-or-key")
+    monkeypatch.setattr(api_key_module, "load_provider_id", lambda: "removed-provider")
+
+    resolved = resolve_api_key(make_settings())
+
+    assert resolved.provider.id == "openrouter"
+
+
+def test_explicit_base_url_wins_over_the_key_prefix() -> None:
+    resolved = resolve_api_key(
+        make_settings(
+            "sk-or-key",
+            base_url="https://gateway.example.com/gemini",
+        )
+    )
+
+    assert resolved.provider.id == "custom"
+    assert resolved.endpoint == "https://gateway.example.com/gemini"
+
+
+def test_registered_base_url_maps_back_to_its_provider() -> None:
+    resolved = resolve_api_key(
+        make_settings("env-key", base_url="https://openrouter.ai/api/gemini")
+    )
+
+    assert resolved.provider is get_provider("openrouter")

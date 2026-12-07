@@ -77,6 +77,7 @@ from gemini_cli.config.env_file import EnvFileError, set_env_value
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
 from gemini_cli.llm import (
+    LLMError,
     ToolCallRequest,
     UnknownModelError,
     supports_thinking_level,
@@ -376,6 +377,7 @@ class GeminiApp(App[None]):
                 if resolution.argument:
                     await self._apply_model_argument(resolution.argument)
                 else:
+                    await self._discover_models()
                     selected = await self.push_screen_wait(
                         MenuScreen(
                             model_options(self.runtime.settings.model),
@@ -450,6 +452,22 @@ class GeminiApp(App[None]):
         self.session.role = replacement.settings.role
         self._refresh_status()
         return True
+
+    async def _discover_models(self) -> None:
+        """Refresh the model menu from the configured endpoint, non-fatally."""
+        try:
+            discovered = await self.runtime.client.list_available_models()
+        except LLMError as exc:
+            self._write_info(
+                f"Could not discover models from "
+                f"{self.runtime.settings.base_url}: {exc}"
+            )
+            return
+        if discovered:
+            self._write_info(
+                f"Discovered {len(discovered)} model(s) from "
+                f"{self.runtime.settings.base_url}."
+            )
 
     async def _apply_model_argument(self, raw: str) -> None:
         """Apply a model supplied directly on the command line."""

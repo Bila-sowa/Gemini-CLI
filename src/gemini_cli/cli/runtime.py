@@ -113,6 +113,9 @@ async def build_runtime(
     """Resolve credentials and assemble the agent runtime."""
     resolved = _with_allowed_roots(_with_overrides(settings, model, role, thinking))
     resolved_key = resolve_api_key(resolved)
+    # The endpoint may come from GEMINI_BASE_URL, the provider stored with the
+    # key, or key-prefix detection; downstream code only needs the final value.
+    resolved = resolved.model_copy(update={"base_url": resolved_key.endpoint})
 
     project = load_project_context(Path.cwd())
     backend = await select_backend(resolved)

@@ -49,6 +49,19 @@ class FakeAgent:
         yield  # pragma: no cover
 
 
+class FakeClient:
+    """Client stub for endpoint model discovery."""
+
+    def __init__(self) -> None:
+        self.discovered: list[str] = []
+        self.error: Exception | None = None
+
+    async def list_available_models(self) -> list[str]:
+        if self.error is not None:
+            raise self.error
+        return list(self.discovered)
+
+
 class FakeRuntime:
     def __init__(
         self,
@@ -63,6 +76,7 @@ class FakeRuntime:
             role=role,
             thinking_level=thinking,
         )
+        self.client = FakeClient()
         self.agent = FakeAgent()
         self.context_window = FakeContext()
         self.closed = False
@@ -410,3 +424,33 @@ async def test_exit_does_not_contact_the_agent() -> None:
     _text, runtime = await run_commands([])
 
     assert runtime.agent.calls == []
+
+
+async def test_line_mode_model_menu_lists_discovered_models() -> None:
+    runtime = FakeRuntime()
+    runtime.client.discovered = ["gemini-9-flash-preview"]
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/model", "/exit"]),
+        output=write,
+    )
+
+    assert "Discovered models: gemini-9-flash-preview" in "".join(parts)
+
+
+async def test_line_mode_model_menu_reports_discovery_failure() -> None:
+    from gemini_cli.llm import LLMError
+
+    runtime = FakeRuntime()
+    runtime.client.error = LLMError("endpoint unavailable")
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/model", "/exit"]),
+        output=write,
+    )
+
+    assert "Could not discover models" in "".join(parts)

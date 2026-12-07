@@ -1024,3 +1024,110 @@ async def test_fallback_drops_role_weights_for_a_modern_fallback(fake_sdk) -> No
     assert fallback_config.temperature is None
     assert fallback_config.top_p is None
     assert fallback_config.top_k is None
+
+
+def test_create_client_passes_the_configured_base_url(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_client(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(client_module.genai, "Client", fake_client)
+    configured = settings.model_copy(
+        update={"base_url": "https://openrouter.ai/api/gemini"}
+    )
+
+    client_module._create_client(configured, TEST_KEY)
+
+    assert captured["api_key"] == TEST_KEY
+    assert captured["http_options"].base_url == "https://openrouter.ai/api/gemini"
+
+
+async def test_list_available_models_registers_gemini_models(
+    settings: Settings,
+    fake_sdk: FakeSdkClient,
+) -> None:
+    fake_sdk.models.list_page = [
+        SimpleNamespace(
+            name="models/gemini-3.8-flash",
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-9-flash-preview",
+            supported_actions=["generateContent"],
+        ),
+        SimpleNamespace(
+            name="models/text-embedding-004",
+            supported_actions=["embedContent"],
+        ),
+        SimpleNamespace(name="models/veo-3", supported_actions=["generateVideos"]),
+    ]
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    try:
+        added = await client.list_available_models()
+    finally:
+        client.close()
+
+    assert added == ["gemini-9-flash-preview"]
+    assert fake_sdk.models.list_calls[0]["config"] == {"page_size": 1000}
+
+    from gemini_cli.llm import MODEL_REGISTRY, resolve_model
+
+    assert MODEL_REGISTRY["gemini-9-flash-preview"].fallback is None
+    assert resolve_model("gemini-9-flash-preview").name == "gemini-9-flash-preview"
+
+
+async def test_list_available_models_maps_errors(
+    settings: Settings,
+    fake_sdk: FakeSdkClient,
+) -> None:
+    fake_sdk.models.list_error = FakeApiError(401)
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    try:
+        with pytest.raises(LLMError) as excinfo:
+            await client.list_available_models()
+    finally:
+        client.close()
+
+    assert excinfo.value.status == 401
+
+
+async def test_list_available_models_skips_names_without_generate_content(
+    settings: Settings,
+    fake_sdk: FakeSdkClient,
+) -> None:
+    fake_sdk.models.list_page = [
+        SimpleNamespace(name="models/gemini-old", supported_actions=["countTokens"]),
+        SimpleNamespace(
+            name="models/gemini-new", supported_actions=["generateContent"]
+        ),
+    ]
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    try:
+        added = await client.list_available_models()
+    finally:
+        client.close()
+
+    assert added == ["gemini-new"]
+
+
+def test_create_client_leaves_the_endpoint_to_the_sdk_when_unset(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_client(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(client_module.genai, "Client", fake_client)
+    configured = settings.model_copy(update={"base_url": ""})
+
+    client_module._create_client(configured, TEST_KEY)
+
+    assert captured["http_options"].base_url is None

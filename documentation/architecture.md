@@ -322,12 +322,29 @@ The `llm` package isolates all Gemini-specific behavior:
   `1.0`.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
-  strict for internal registry lookups;
+  strict for internal registry lookups. Gemini-family names reported by the
+  configured endpoint are added to a separate discovered registry with generic
+  metadata and no fallback, so a provider catalogue can never overwrite
+  built-in entries;
 - `retry.py` applies bounded exponential backoff to transient failures and
   rate limits;
 - `prompts/system.py` composes trusted system instructions;
 - `prompts/templates/` stores version-controlled Jinja templates for reusable
   prompts.
+
+`llm/providers.py` is the registry of Gemini-compatible endpoints. The CLI
+detects the provider from the API key: an `AIza…` key selects Google, an
+`sk-or-…` key selects OpenRouter, and an unrecognised prefix is probed against
+the registered endpoints during `login` (Google first). The detected provider
+is stored next to the key in the keyring; `login --provider` overrides the
+choice explicitly. `GEMINI_BASE_URL` is an optional escape hatch for custom
+gateways and wins over detection. Settings accept an empty value (auto-detect)
+and reject malformed, credential-bearing, or query-bearing overrides before a
+request is made. Models discovered from the endpoint keep the same Gemini wire
+protocol and tool-call flow; only the endpoint changes. Discovery is explicit
+— `/model` in the TUI and the line-mode `/model` command query the endpoint and
+register Gemini/Gemma names — and a failed lookup is reported without breaking
+the session.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors
@@ -418,10 +435,14 @@ as normal tool results so the agent can recover safely.
 ### Authentication and credentials
 
 The `auth` package supports Google OAuth and API-key authentication.
-`credentials_store.py` is the only component responsible for persistent secret
-storage and should use the operating system keyring where available. Tokens and
-API keys must never be written to source-controlled configuration, prompts, or
-telemetry.
+`api_key.py` resolves the key and decides the endpoint with the precedence
+`GEMINI_BASE_URL` > stored provider > key prefix > Google. `commands/auth.py`
+performs the login-time probe when the prefix is unknown and stores the
+resulting provider id. `credentials_store.py` is the only component responsible
+for persistent secret storage and should use the operating system keyring where
+available. It stores the key and the provider id in separate keyring slots;
+neither tokens nor provider metadata are written to source-controlled
+configuration. Tokens and API keys must never appear in prompts or telemetry.
 
 The CLI initiates authentication, but the LLM client consumes credentials
 through the authentication abstraction. This separation prevents UI concerns

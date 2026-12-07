@@ -126,12 +126,13 @@ class FakeModels:
         self.chunks: list[types.GenerateContentResponse] = []
         self.stream_error: Exception | None = None
         self.list_error: Exception | None = None
+        self.list_page: list[Any] = []
 
     async def list(self, **kwargs: Any) -> Any:
         self.list_calls.append(kwargs)
         if self.list_error is not None:
             raise self.list_error
-        return SimpleNamespace(page=[])
+        return SimpleNamespace(page=list(self.list_page))
 
     async def generate_content(self, **kwargs: Any) -> types.GenerateContentResponse:
         self.generate_calls.append(kwargs)
