@@ -91,3 +91,25 @@ def test_unknown_theme_lists_available_themes() -> None:
 def test_empty_theme_is_rejected() -> None:
     with pytest.raises(CommandArgumentError, match="cannot be empty"):
         parse_theme_argument("")
+
+
+def test_discovered_model_is_accepted() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
+
+    register_endpoint_catalog(["gemini-9-flash-preview"])
+
+    assert parse_model_argument("  GEMINI-9-FLASH-PREVIEW ") == "gemini-9-flash-preview"
+
+
+def test_provider_qualified_model_is_accepted() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
+
+    register_endpoint_catalog(["google/gemini-9-flash-preview"])
+
+    assert (
+        parse_model_argument("google/gemini-9-flash-preview")
+        == "gemini-9-flash-preview"
+    )
+    assert parse_model_argument("models/gemini-9-flash-preview") == (
+        "gemini-9-flash-preview"
+    )

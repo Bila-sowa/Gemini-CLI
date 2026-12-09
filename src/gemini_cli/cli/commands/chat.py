@@ -87,7 +87,7 @@ async def _chat(
         else:
             await run_repl(runtime)
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 __all__ = ["chat"]

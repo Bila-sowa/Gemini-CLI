@@ -21,6 +21,22 @@ from gemini_cli.llm import LLMError, UnknownModelError
 
 runner = CliRunner()
 
+
+@pytest.fixture(autouse=True)
+def _isolate_keyring(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Keep login/status tests away from the real OS keyring provider slot."""
+    stored_providers: list[str] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_provider",
+        stored_providers.append,
+    )
+    monkeypatch.setattr(
+        "gemini_cli.auth.api_key.load_provider_id",
+        lambda: None,
+    )
+    return stored_providers
+
+
 BUILTIN_TOOLS = {
     "code_search",
     "edit_file",
@@ -137,7 +153,7 @@ async def test_build_runtime_registers_builtin_tools(
         assert runtime.system_prompt
         assert runtime.agent is not None
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_applies_model_and_role_overrides(
@@ -163,7 +179,7 @@ async def test_build_runtime_applies_model_and_role_overrides(
         assert runtime.settings.thinking_level == "high"
         assert runtime.settings.allowed_roots == [tmp_path]
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_accepts_custom_model(
@@ -184,7 +200,7 @@ async def test_build_runtime_accepts_custom_model(
         assert runtime.context.max_tokens == 1_040_384
         assert runtime.context_window.budget_tokens == 1_040_384
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_rejects_invalid_model_name(
@@ -209,7 +225,7 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             closed.append(True)
 
     async def fake_build(
@@ -319,11 +335,11 @@ def test_login_prompts_for_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_login_verifies_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    verified: list[str] = []
+    verified: list[tuple[str, str]] = []
     stored: list[str] = []
 
-    async def fake_verify(key: str) -> None:
-        verified.append(key)
+    async def fake_verify(key: str, *, provider: object) -> None:
+        verified.append((key, provider.base_url))
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", fake_verify)
     monkeypatch.setattr(
@@ -334,7 +350,7 @@ def test_login_verifies_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     result = runner.invoke(app, ["login", "--api-key", "checked-key"])
 
     assert result.exit_code == 0
-    assert verified == ["checked-key"]
+    assert verified == [("checked-key", "https://generativelanguage.googleapis.com")]
     assert stored == ["checked-key"]
 
 
@@ -343,8 +359,8 @@ def test_login_rejects_failed_verification(
 ) -> None:
     stored: list[str] = []
 
-    async def failing_verify(key: str) -> None:
-        del key
+    async def failing_verify(key: str, *, provider: object) -> None:
+        del key, provider
         raise LLMError("bad key")
 
     monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", failing_verify)
@@ -651,7 +667,7 @@ def test_chat_uses_tui_when_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     repl_calls: list[object] = []
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             closed.append(True)
 
     async def fake_build(settings: Settings, **kwargs: object) -> FakeRuntime:
@@ -687,7 +703,7 @@ def test_chat_no_tui_flag_forces_line_mode(
     recorded: list[bool] = []
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             pass
 
     async def fake_build(settings: Settings, **kwargs: object) -> FakeRuntime:
@@ -742,3 +758,247 @@ def test_chat_rejects_an_invalid_thinking_level() -> None:
     assert result.exit_code == 1
     assert "Unknown thinking level" in result.stderr
     assert "Did you mean 'medium'?" in result.stderr
+
+
+def test_invalid_base_url_stops_with_a_clear_error(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import gemini_cli.cli.app as app_module
+
+    monkeypatch.setenv("GEMINI_BASE_URL", "openrouter.ai/api")
+
+    with pytest.raises(SystemExit) as excinfo:
+        app_module.main()
+
+    assert excinfo.value.code == 1
+    assert "GEMINI_BASE_URL" in capsys.readouterr().err
+
+
+def test_config_set_blocks_base_url_in_the_project_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_BASE_URL", raising=False)
+
+    result = runner.invoke(
+        app,
+        ["config", "set", "base_url", "https://openrouter.ai/api/v1"],
+    )
+
+    assert result.exit_code == 1
+    assert "GEMINI_BASE_URL" not in result.stdout
+    assert not (tmp_path / ".gemini-cli.toml").exists()
+
+
+def test_config_set_writes_base_url_to_the_global_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_BASE_URL", raising=False)
+
+    result = runner.invoke(
+        app,
+        [
+            "config",
+            "set",
+            "base_url",
+            "https://openrouter.ai/api/v1",
+            "--global",
+        ],
+    )
+
+    assert result.exit_code == 0
+    path = tmp_path / ".gemini-cli" / "config.toml"
+    document = tomllib.loads(path.read_text())
+    assert document["base_url"] == "https://openrouter.ai/api/v1"
+
+
+def test_login_without_verification_uses_the_key_prefix(
+    _isolate_keyring: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored: list[str] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_api_key",
+        stored.append,
+    )
+
+    result = runner.invoke(
+        app,
+        ["login", "--api-key", "sk-or-v1-example", "--no-verify"],
+    )
+
+    assert result.exit_code == 0
+    assert stored == ["sk-or-v1-example"]
+    assert _isolate_keyring == ["openrouter"]
+    assert "OpenRouter" in result.stdout
+
+
+def test_login_probes_google_first_for_an_unknown_key(
+    _isolate_keyring: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_verify(key: str, *, provider: object) -> None:
+        del key
+        calls.append(provider.base_url)
+        if provider.base_url == "https://generativelanguage.googleapis.com":
+            raise LLMError("not a Google key")
+
+    monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", fake_verify)
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_api_key",
+        lambda key: None,
+    )
+
+    result = runner.invoke(app, ["login", "--api-key", "unknown-key"])
+
+    assert result.exit_code == 0
+    assert calls == [
+        "https://generativelanguage.googleapis.com",
+        "https://openrouter.ai/api/v1",
+    ]
+    assert _isolate_keyring == ["openrouter"]
+
+
+def test_login_reports_when_no_provider_accepts_the_key(
+    _isolate_keyring: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored: list[str] = []
+
+    async def failing_verify(key: str, *, provider: object) -> None:
+        del key, provider
+        raise LLMError("rejected")
+
+    monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", failing_verify)
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_api_key",
+        stored.append,
+    )
+
+    result = runner.invoke(app, ["login", "--api-key", "bad-key"])
+
+    assert result.exit_code == 1
+    assert "every known provider" in result.stderr
+    assert "--provider" in result.stderr
+    assert stored == []
+    assert _isolate_keyring == []
+
+
+def test_login_provider_option_skips_detection(
+    _isolate_keyring: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected_detection(key: str) -> object:
+        del key
+        raise AssertionError("detection must not run for an explicit provider")
+
+    verified: list[str] = []
+
+    async def fake_verify(key: str, *, provider: object) -> None:
+        del key
+        verified.append(provider.base_url)
+
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth._detect_provider",
+        unexpected_detection,
+    )
+    monkeypatch.setattr("gemini_cli.cli.commands.auth._verify_key", fake_verify)
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_api_key",
+        lambda key: None,
+    )
+
+    result = runner.invoke(
+        app,
+        ["login", "--api-key", "k", "--provider", "openrouter"],
+    )
+
+    assert result.exit_code == 0
+    assert verified == ["https://openrouter.ai/api/v1"]
+    assert _isolate_keyring == ["openrouter"]
+
+
+def test_login_rejects_an_unknown_provider(
+    _isolate_keyring: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.auth.store_api_key",
+        lambda key: None,
+    )
+
+    result = runner.invoke(
+        app,
+        ["login", "--api-key", "k", "--provider", "azure"],
+    )
+
+    assert result.exit_code == 1
+    assert "Unknown provider" in result.stderr
+    assert _isolate_keyring == []
+
+
+def test_status_reports_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-or-v1-example")
+
+    result = runner.invoke(app, ["auth", "status"])
+
+    assert result.exit_code == 0
+    assert "OpenRouter" in result.stdout
+    assert "openai" in result.stdout
+    assert "https://openrouter.ai/api/v1" in result.stdout
+
+
+async def test_build_runtime_uses_the_resolved_endpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.llm import OpenAIClient
+    from gemini_cli.llm.providers import get_provider
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "gemini_cli.cli.runtime.resolve_api_key",
+        lambda settings: ResolvedApiKey(
+            key="test-key",
+            source="keyring",
+            provider=get_provider("openrouter"),
+        ),
+    )
+
+    runtime = await build_runtime(Settings(_env_file=None, allowed_roots=[]))
+    try:
+        assert runtime.settings.base_url == "https://openrouter.ai/api/v1"
+        assert isinstance(runtime.client, OpenAIClient)
+    finally:
+        await runtime.close()
+
+
+async def test_build_runtime_selects_the_gemini_client_for_google(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.llm import GeminiClient
+    from gemini_cli.llm.providers import get_provider
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "gemini_cli.cli.runtime.resolve_api_key",
+        lambda settings: ResolvedApiKey(
+            key="test-key",
+            source="keyring",
+            provider=get_provider("google"),
+        ),
+    )
+
+    runtime = await build_runtime(Settings(_env_file=None, allowed_roots=[]))
+    try:
+        assert isinstance(runtime.client, GeminiClient)
+    finally:
+        await runtime.close()

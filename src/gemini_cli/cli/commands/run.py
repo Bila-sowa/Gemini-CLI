@@ -141,7 +141,7 @@ async def _run(
 
         return 1 if failed else 0
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 __all__ = ["run"]

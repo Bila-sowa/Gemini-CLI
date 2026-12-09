@@ -49,7 +49,9 @@ from gemini_cli.cli.tui.clipboard import (
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
 from gemini_cli.cli.tui.repl import (
     AUTH_OPTIONS,
+    discovery_summary,
     model_options,
+    provider_label,
     role_options,
     theme_options,
     thinking_options,
@@ -77,8 +79,10 @@ from gemini_cli.config.env_file import EnvFileError, set_env_value
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
 from gemini_cli.llm import (
+    LLMError,
     ToolCallRequest,
     UnknownModelError,
+    is_model_supported,
     supports_thinking_level,
     thinking_display,
 )
@@ -376,10 +380,11 @@ class GeminiApp(App[None]):
                 if resolution.argument:
                     await self._apply_model_argument(resolution.argument)
                 else:
+                    await self._discover_models()
                     selected = await self.push_screen_wait(
                         MenuScreen(
                             model_options(self.runtime.settings.model),
-                            "Models:",
+                            f"Models ({provider_label(self.runtime)}):",
                             self._theme,
                         )
                     )
@@ -444,12 +449,29 @@ class GeminiApp(App[None]):
             self._write_info(f"Error: {exc}")
             return False
 
-        self.runtime.close()
+        await self.runtime.close()
         self.runtime = replacement
         self.session.model = replacement.settings.model
         self.session.role = replacement.settings.role
         self._refresh_status()
         return True
+
+    async def _discover_models(self) -> None:
+        """Refresh the model menu from the configured endpoint, non-fatally."""
+        try:
+            discovered = await self.runtime.client.list_available_models()
+        except LLMError as exc:
+            self._write_info(
+                f"Could not discover models from "
+                f"{self.runtime.settings.base_url}: {exc}"
+            )
+            return
+        self._write_info(discovery_summary(self.runtime, len(discovered)))
+        current = self.runtime.settings.model
+        if not is_model_supported(current):
+            self._write_info(
+                f"Note: {current} is not offered by {self.runtime.settings.base_url}."
+            )
 
     async def _apply_model_argument(self, raw: str) -> None:
         """Apply a model supplied directly on the command line."""

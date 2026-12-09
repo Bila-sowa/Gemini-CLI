@@ -9,6 +9,7 @@ from gemini_cli.auth import CredentialStoreError
 
 SERVICE_NAME = "gemini-cli"
 API_KEY_USERNAME = "api-key"
+PROVIDER_USERNAME = "provider"
 
 
 def store_api_key(api_key: str) -> None:
@@ -40,22 +41,59 @@ def load_api_key() -> str | None:
     return api_key or None
 
 
-def delete_api_key() -> None:
-    """Remove the stored API key.
+def store_provider(provider_id: str) -> None:
+    """Store the provider id detected for the active key.
 
-    Deleting a missing key is a no-op so logout stays idempotent.
+    Only the provider identifier is stored; it contains no secret material.
 
     Raises:
         CredentialStoreError: if the keyring backend fails.
     """
     try:
-        keyring.delete_password(SERVICE_NAME, API_KEY_USERNAME)
+        keyring.set_password(SERVICE_NAME, PROVIDER_USERNAME, provider_id)
+    except KeyringError as exc:
+        raise CredentialStoreError(
+            "Could not store the provider in the OS keyring."
+        ) from exc
+
+
+def load_provider_id() -> str | None:
+    """Return the stored provider id, or ``None`` when none is stored.
+
+    Raises:
+        CredentialStoreError: if the keyring backend fails.
+    """
+    try:
+        provider_id = keyring.get_password(SERVICE_NAME, PROVIDER_USERNAME)
+    except KeyringError as exc:
+        raise CredentialStoreError(
+            "Could not read the provider from the OS keyring."
+        ) from exc
+    return provider_id or None
+
+
+def _delete_stored(username: str, description: str) -> None:
+    """Delete one keyring entry; a missing entry is a no-op."""
+    try:
+        keyring.delete_password(SERVICE_NAME, username)
     except PasswordDeleteError:
         return
     except KeyringError as exc:
         raise CredentialStoreError(
-            "Could not delete the API key from the OS keyring."
+            f"Could not delete the {description} from the OS keyring."
         ) from exc
+
+
+def delete_api_key() -> None:
+    """Remove the stored API key and its provider metadata.
+
+    Deleting missing entries is a no-op so logout stays idempotent.
+
+    Raises:
+        CredentialStoreError: if the keyring backend fails.
+    """
+    _delete_stored(API_KEY_USERNAME, "API key")
+    _delete_stored(PROVIDER_USERNAME, "provider")
 
 
 def has_stored_credentials() -> bool:

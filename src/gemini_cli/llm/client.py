@@ -1,8 +1,9 @@
 """Async Gemini client: request mapping, streaming, retry, and fallback.
 
-The client is the only module in ``gemini_cli.llm`` that imports the provider
-SDK. Everything it accepts and returns uses the package's own domain types, so
-higher layers never depend on ``google.genai``.
+This module and :mod:`gemini_cli.llm.openai_client` are the only modules in
+``gemini_cli.llm`` that import a provider SDK. Everything the client accepts and
+returns uses the package's own domain types, so higher layers never depend on
+``google.genai``.
 """
 
 from __future__ import annotations
@@ -13,109 +14,61 @@ import re
 import time
 from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from google import genai
 from google.genai import types
 
 from gemini_cli.config import Settings
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
+from gemini_cli.llm.catalog import discovered_models
 from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
     ToolDefinition,
     UnknownModelError,
+    endpoint_model_id,
     get_fallback,
+    register_endpoint_catalog,
     resolve_model,
 )
 from gemini_cli.llm.retry import RetryPolicy, status_code, with_retry
+from gemini_cli.llm.types import (
+    CallStatus,
+    LLMError,
+    Message,
+    ModelResponse,
+    StreamEvent,
+    ToolCallRequest,
+    UsageInfo,
+    to_llm_error,
+)
 from gemini_cli.telemetry import ModelCallEvent, emit_model_call
 
 logger = logging.getLogger(__name__)
 
-MessageRole = Literal["user", "assistant", "tool"]
-StreamEventType = Literal["text_delta", "tool_call_delta", "usage", "done", "error"]
-CallStatus = Literal["success", "error", "timeout", "rate_limited", "cancelled"]
-
-MAX_ERROR_DETAIL_CHARS = 300
 _FALLBACK_STATUS_CODES = frozenset({404, 429, 500, 503})
 _PARTIAL_SEGMENT = re.compile(r"^([^\[\]]+)(?:\[(\d+)\])?$")
 
 
-@dataclass(frozen=True)
-class ToolCallRequest:
-    """A complete function call requested by the model.
-
-    ``thought_signature`` is opaque Gemini reasoning state attached to the
-    function-call part. Gemini 3 models reject a replayed tool turn without it,
-    so it travels with the call and is sent back unchanged on the next request.
-    It is excluded from ``repr`` to keep provider state out of logs.
-    """
-
-    id: str
-    name: str
-    arguments: dict[str, Any]
-    thought_signature: bytes | None = field(default=None, repr=False)
-
-
-@dataclass(frozen=True)
-class Message:
-    """Application-level conversation message.
-
-    ``name`` is required for ``role="tool"`` messages because Gemini needs the
-    function name to attach a response. ``tool_calls`` carries the calls of an
-    assistant turn so the history can be replayed to the model.
-    """
-
-    role: MessageRole
-    content: str
-    tool_call_id: str | None = None
-    name: str | None = None
-    tool_calls: tuple[ToolCallRequest, ...] = ()
-
-
-@dataclass(frozen=True)
-class UsageInfo:
-    """Token accounting reported by the model."""
-
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cached_tokens: int = 0
-    total_tokens: int = 0
-
-
-@dataclass(frozen=True)
-class ModelResponse:
-    """A single non-streaming model response."""
-
-    content: str | None
-    tool_calls: list[ToolCallRequest]
-    usage: UsageInfo
-    model: str
-    finish_reason: str
-
-
-@dataclass(frozen=True)
-class StreamEvent:
-    """One event of a streaming response."""
-
-    event_type: StreamEventType
-    data: Any = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-class LLMError(RuntimeError):
-    """Raised when a Gemini request fails irrecoverably."""
-
-    def __init__(self, message: str, *, status: int | None = None) -> None:
-        super().__init__(message)
-        self.status = status
-
-
 def _create_client(settings: Settings, api_key: str) -> genai.Client:
-    """Build the SDK client; isolated so tests can substitute a fake."""
-    http_options = types.HttpOptions(timeout=settings.request_timeout_ms)
+    """Build the SDK client; isolated so tests can substitute a fake.
+
+    ``base_url`` comes from validated settings, so the SDK talks to Google by
+    default and to a Gemini-compatible provider when the user overrides it.
+    """
+    http_options = types.HttpOptions(
+        timeout=settings.request_timeout_ms,
+        base_url=settings.base_url or None,
+    )
     return genai.Client(api_key=api_key, http_options=http_options)
+
+
+async def _model_entries(page: Any) -> list[object]:
+    """Collect raw catalogue entries from an SDK pager or a fixed page."""
+    if hasattr(page, "__aiter__"):
+        return [entry async for entry in page]
+    return list(getattr(page, "page", None) or [])
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -131,18 +84,7 @@ def _call_status(exc: BaseException) -> CallStatus:
 
 
 def _to_llm_error(exc: BaseException) -> LLMError:
-    if isinstance(exc, LLMError):
-        return exc
-
-    code = status_code(exc)
-    detail = str(exc).strip()
-    if len(detail) > MAX_ERROR_DETAIL_CHARS:
-        detail = f"{detail[: MAX_ERROR_DETAIL_CHARS - 3]}..."
-    prefix = (
-        f"Gemini request failed (status {code})" if code else "Gemini request failed"
-    )
-    message = f"{prefix}: {detail}" if detail else prefix
-    return LLMError(message, status=code)
+    return to_llm_error(exc, provider="Gemini")
 
 
 def _enum_value(value: object) -> str:
@@ -454,6 +396,10 @@ class GeminiClient:
             self._client.close()
             self._client = None
 
+    async def aclose(self) -> None:
+        """Release the SDK client from async callers."""
+        self.close()
+
     def _sdk_client(self) -> genai.Client:
         if self._client is None:
             self._client = _create_client(self._settings, self._api_key)
@@ -475,6 +421,29 @@ class GeminiClient:
                 )
         except Exception as exc:
             raise _to_llm_error(exc) from exc
+
+    async def list_available_models(self) -> list[str]:
+        """Discover the Gemini/Gemma models the configured endpoint offers.
+
+        The catalogue is filtered to tool-capable chat entries, and built-in
+        models gain provider metadata. Additional Gemini/Gemma models are
+        registered with the catalogue's metadata or conservative defaults.
+
+        Raises:
+            LLMError: if the endpoint cannot be queried.
+        """
+        entries: list[object] = []
+        try:
+            async with asyncio.timeout(self._timeout_seconds()):
+                page = await self._sdk_client().aio.models.list(
+                    config=cast("Any", {"page_size": 1000}),
+                )
+                entries = await _model_entries(page)
+                discovered = discovered_models(entries)
+        except Exception as exc:
+            raise _to_llm_error(exc) from exc
+
+        return register_endpoint_catalog(discovered, scanned=len(entries))
 
     def _retry_policy(self) -> RetryPolicy:
         return RetryPolicy(max_attempts=max(1, self._settings.retry_attempts))
@@ -573,7 +542,7 @@ class GeminiClient:
             started = time.perf_counter()
 
             async def attempt(
-                model_name: str = current.name,
+                model_name: str = endpoint_model_id(current.name),
                 request_config: types.GenerateContentConfig = config,
             ) -> types.GenerateContentResponse:
                 nonlocal attempts
@@ -652,7 +621,7 @@ class GeminiClient:
 
         try:
             stream = await self._sdk_client().aio.models.generate_content_stream(
-                model=model_name,
+                model=endpoint_model_id(model_name),
                 contents=contents,
                 config=config,
             )

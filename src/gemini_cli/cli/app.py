@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import typer
+from pydantic import ValidationError
 
 from gemini_cli import __version__
 from gemini_cli.auth import AuthenticationError, CredentialStoreError
-from gemini_cli.cli.commands import auth, chat, config, run
+from gemini_cli.cli.commands import auth, chat, config, providers, run
 from gemini_cli.config import Settings
 from gemini_cli.llm import UnknownModelError
 from gemini_cli.llm.prompts import PromptError
@@ -38,6 +39,14 @@ config_app.command("show")(config.show)
 config_app.command("set")(config.set_value)
 app.add_typer(config_app, name="config")
 
+providers_app = typer.Typer(
+    help="Provider commands.",
+    no_args_is_help=True,
+)
+providers_app.command("list")(providers.list_providers_command)
+providers_app.command("detect")(providers.detect)
+app.add_typer(providers_app, name="providers")
+
 
 def version_callback(value: bool) -> None:
     """Print the package version and exit when ``--version`` is used."""
@@ -66,6 +75,13 @@ def main() -> None:
         settings = Settings()
         configure_logging(telemetry_enabled=settings.telemetry_enabled)
         app()
+    except ValidationError as exc:
+        typer.secho(
+            f"Error: invalid configuration: {_first_error(exc)}",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise SystemExit(1) from exc
     except (
         AuthenticationError,
         CredentialStoreError,
@@ -74,6 +90,15 @@ def main() -> None:
     ) as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise SystemExit(1) from exc
+
+
+def _first_error(exc: ValidationError) -> str:
+    """Render the first validation problem without Pydantic's URL noise."""
+    errors = exc.errors()
+    if not errors:
+        return str(exc)
+    message = str(errors[0].get("msg", exc))
+    return message.removeprefix("Value error, ")
 
 
 if __name__ == "__main__":

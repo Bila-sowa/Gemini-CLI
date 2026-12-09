@@ -50,11 +50,15 @@ from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
 from gemini_cli.llm import (
     MODEL_REGISTRY,
+    LLMError,
     UnknownModelError,
+    endpoint_catalog_summary,
+    supported_models,
     supports_thinking_level,
     thinking_display,
 )
 from gemini_cli.llm.prompts import PromptError
+from gemini_cli.llm.providers import provider_for_url
 from gemini_cli.sandbox.approval import ApprovalDecision
 
 # Legacy line-mode convenience: the TUI is slash-only, but the plain fallback
@@ -153,24 +157,56 @@ def thinking_options() -> tuple[MenuOption, ...]:
     )
 
 
+def provider_label(runtime: CliRuntime) -> str:
+    """Return a friendly provider name for the active endpoint."""
+    provider = provider_for_url(runtime.settings.base_url)
+    if provider is not None:
+        return provider.display_name
+    return runtime.settings.base_url or "the endpoint"
+
+
+def discovery_summary(runtime: CliRuntime, discovered: int) -> str:
+    """Describe what the last discovery reported and how much was usable."""
+    label = provider_label(runtime)
+    summary = endpoint_catalog_summary()
+    if summary is None:
+        return f"{label}: {discovered} supported model(s)."
+
+    detail = f"{label}: {summary.supported} supported model(s)"
+    if summary.scanned:
+        detail += f" of {summary.scanned} reported"
+    if summary.provider_only:
+        detail += f" ({summary.provider_only} provider-only hidden)"
+    return f"{detail}."
+
+
 def model_options(current: str | None = None) -> tuple[MenuOption, ...]:
-    """Selection entries for every registered model and the current one."""
-    options = [
-        MenuOption(
-            value=model.name,
-            label=model.display_name,
-            description=model.description,
-        )
-        for model in MODEL_REGISTRY.values()
-    ]
-    if current and current not in MODEL_REGISTRY:
+    """Selection entries for the models the active endpoint offers.
+
+    Models the endpoint did not report are hidden. The configured model is
+    always kept so the menu can show the current selection and its status even
+    when the endpoint no longer offers it.
+    """
+    options = []
+    for model in supported_models():
+        description = model.description
+        if model.context_window:
+            description = f"{description} ({model.context_window:,} context)"
         options.append(
             MenuOption(
-                value=current,
-                label=f"{current} (current custom model)",
-                description="Configured custom model.",
+                value=model.name,
+                label=model.display_name,
+                description=description,
             )
         )
+    if current and current not in {option.value for option in options}:
+        if current in MODEL_REGISTRY:
+            label = f"{current} (current model)"
+            description = "Configured model; the endpoint did not report it."
+        else:
+            label = f"{current} (current custom model)"
+            description = "Configured custom model."
+        options.append(MenuOption(value=current, label=label, description=description))
     return tuple(options)
 
 
@@ -241,7 +277,7 @@ async def run_repl(
 
             command = parse_slash_command(message)
             if command is not None:
-                outcome = _handle_slash(
+                outcome = await _handle_slash(
                     resolve_command(command),
                     runtime,
                     session,
@@ -306,10 +342,10 @@ async def run_repl(
                 show_indicator=output is None,
             )
     finally:
-        runtime.close()
+        await runtime.close()
 
 
-def _handle_slash(
+async def _handle_slash(
     resolution: ResolvedCommand | CommandProblem,
     runtime: CliRuntime,
     session: Session,
@@ -358,6 +394,15 @@ def _handle_slash(
                 else:
                     return ReplOutcome(session, model=value)
             else:
+                try:
+                    discovered = await runtime.client.list_available_models()
+                except LLMError as exc:
+                    write(f"Could not discover models: {exc}\n")
+                else:
+                    write(discovery_summary(runtime, len(discovered)) + "\n")
+                    if discovered:
+                        names = ", ".join(discovered)
+                        write(f"Models: {names}\n")
                 write(
                     "/model needs the full-screen UI for the menu. "
                     "Use /model <name> in line mode.\n"
@@ -430,7 +475,7 @@ async def _rebuild_runtime(
         write(f"Error: {exc}\n")
         return None
 
-    runtime.close()
+    await runtime.close()
     return replacement
 
 
@@ -523,8 +568,10 @@ __all__ = [
     "MenuOption",
     "ReplOutcome",
     "SlashCommand",
+    "discovery_summary",
     "model_options",
     "parse_slash_command",
+    "provider_label",
     "render_help",
     "role_options",
     "run_repl",

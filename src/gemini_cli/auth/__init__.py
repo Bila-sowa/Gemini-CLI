@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-__all__ = ["AuthenticationError", "CredentialStoreError"]
+__all__ = [
+    "AuthenticationError",
+    "CredentialStoreError",
+    "ProviderDetectionError",
+]
 
 
 class AuthenticationError(Exception):
@@ -11,3 +15,7 @@ class AuthenticationError(Exception):
 
 class CredentialStoreError(Exception):
     """Raised when the OS keyring is unavailable or fails."""
+
+
+class ProviderDetectionError(AuthenticationError):
+    """Raised when no known provider accepts the API key."""

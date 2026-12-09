@@ -10,7 +10,7 @@ from gemini_cli.config.defaults import (
     AVAILABLE_THEMES,
     AVAILABLE_THINKING_LEVELS,
 )
-from gemini_cli.llm import MODEL_REGISTRY
+from gemini_cli.llm import MODEL_REGISTRY, canonical_model_name
 
 
 class CommandArgumentError(ValueError):
@@ -35,6 +35,12 @@ def parse_model_argument(raw: str) -> str:
 
     if candidate in MODEL_REGISTRY:
         return candidate
+
+    # Accept provider-qualified ids such as ``google/gemini-2.5-flash`` and
+    # Google's ``models/`` prefix, mapping them to the canonical CLI name.
+    canonical = canonical_model_name(candidate)
+    if canonical in MODEL_REGISTRY:
+        return canonical
 
     suggestion = _suggest(candidate, tuple(MODEL_REGISTRY))
     if suggestion is not None:

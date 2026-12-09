@@ -11,7 +11,7 @@ The architecture has the following goals:
 
 - provide both interactive and one-shot command-line workflows;
 - keep the agent loop independent from a specific user interface;
-- isolate Gemini SDK details behind a dedicated LLM client;
+- isolate provider SDK details behind dedicated LLM clients;
 - expose built-in and MCP-provided capabilities through one tool abstraction;
 - require explicit approval for potentially dangerous operations;
 - support project-specific instructions and predictable configuration
@@ -87,10 +87,14 @@ gemini_cli/
 │       │   └── context_manager.py
 │       ├── llm/
 │       │   ├── __init__.py
+│       │   ├── catalog.py
 │       │   ├── client.py
 │       │   ├── generation.py
 │       │   ├── models.py
+│       │   ├── openai_client.py
+│       │   ├── providers.py
 │       │   ├── retry.py
+│       │   ├── types.py
 │       │   └── prompts/
 │       │       ├── system.py
 │       │       └── templates/
@@ -118,6 +122,7 @@ gemini_cli/
 │       │   ├── __init__.py
 │       │   ├── oauth.py
 │       │   ├── api_key.py
+│       │   ├── providers.py
 │       │   └── credentials_store.py
 │       ├── config/
 │       │   ├── __init__.py
@@ -303,14 +308,21 @@ provider is not assumed to expose a remaining-token endpoint.
 
 `core/streaming.py` defines the stable `AgentEvent` contract. Both the
 interactive TUI and non-interactive command can consume these events without
-importing the Gemini SDK.
+importing a provider SDK.
 
 ### LLM integration
 
-The `llm` package isolates all Gemini-specific behavior:
+The `llm` package isolates all provider-specific behavior:
 
+- `types.py` holds the provider-neutral message, tool-call, usage, stream, and
+  error types that every client shares, so higher layers never import a
+  provider SDK;
 - `client.py` wraps the `google-genai` SDK and maps SDK request and response
-  types to internal application models;
+  types to the internal models;
+- `openai_client.py` wraps the official `openai` SDK for OpenAI-compatible
+  providers such as OpenRouter. It maps Chat Completions messages, function
+  tools, streamed deltas, reasoning text, and usage onto the same domain types,
+  so the agent loop, session, and UI are unaware of the wire protocol;
 - `models.py` defines supported Gemini and Gemma models and controlled fallback
   behavior, such as switching from a Pro model to Flash when policy allows it.
   Each entry declares the thinking levels it supports; Gemini 3/4 families
@@ -322,12 +334,54 @@ The `llm` package isolates all Gemini-specific behavior:
   `1.0`.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
-  strict for internal registry lookups;
+  strict for internal registry lookups. The built-in registry supplies
+  published metadata; discovery can enrich those entries and register
+  additional Gemini/Gemma tool-capable models with provider metadata or
+  conservative defaults. Non-Gemini entries are ignored;
 - `retry.py` applies bounded exponential backoff to transient failures and
   rate limits;
 - `prompts/system.py` composes trusted system instructions;
 - `prompts/templates/` stores version-controlled Jinja templates for reusable
   prompts.
+
+`llm/providers.py` is the registry of API providers. Each entry declares the
+wire protocol it speaks (`api_style`): Google and custom gateways use the
+Gemini-native API, while OpenRouter uses its OpenAI-compatible
+`https://openrouter.ai/api/v1` endpoint. The CLI detects the provider from the
+API key: an `AIza…` key selects Google, an `sk-or-…` key selects OpenRouter, and
+an unrecognised prefix is probed against the registered endpoints during
+`login` (Google first). Verification follows the provider's protocol: Gemini
+lists models through the SDK, OpenAI-compatible providers list `/models` with a
+Bearer token. The detected provider is stored next to the key in the keyring;
+`login --provider` overrides the choice explicitly. `GEMINI_BASE_URL` is an
+optional escape hatch for custom gateways and wins over detection; a custom URL
+is always treated as Gemini-native. Settings accept an empty value
+(auto-detect) and reject malformed, credential-bearing, or query-bearing
+overrides before a request is made. The runtime selects the client from
+`api_style`: Gemini-native providers use `GeminiClient`, OpenAI-compatible
+providers use `OpenAIClient`, and both stream the same domain events. Discovery
+is explicit — `/model` in the TUI and the line-mode `/model` command query the
+endpoint — and a failed lookup is reported without breaking the session. Gemini
+catalogues are read through the SDK; OpenAI-compatible catalogues are read from
+`GET /models` with a Bearer token so provider metadata such as
+`supported_parameters` is available. The catalogue is reduced to
+Gemini/Gemma chat models that produce text and advertise function tools (image,
+audio, live, embedding, decision, and non-Google entries are dropped). Built-in
+models keep their published metadata and gain provider display names, context
+windows, limits, and capability hints when the catalogue supplies them.
+Additional Gemini/Gemma models are registered with provider metadata or
+conservative defaults and no fallback. Models the provider does not offer are
+hidden from the menu, while the currently configured model stays visible with a
+warning. An empty or failed catalogue leaves every known model available so the
+application keeps working offline. Provider ids that prefix names (for example
+`google/gemini-3.8-flash`) map back to the canonical model; requests use the
+provider id while the UI keeps the stable name. When discovery has not run, an
+OpenAI-compatible provider's namespace is used to qualify a registered name.
+Discovery also records a summary of how many entries were reported, how many
+were usable, and how many provider-only models were registered; the `/model`
+menu shows the provider name and the summary. `providers list` and
+`providers detect` expose the same registry and key detection from the command
+line.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors
@@ -340,10 +394,14 @@ once; a stream is never replayed, because that would duplicate emitted text.
 
 `thinking_level` is a global setting, independent of the assistant role.
 `auto` leaves the provider default untouched; an explicit level is sent as
-`ThinkingConfig.thinking_level` only when the resolved model advertises it.
-Fallback models receive a freshly built configuration, so a level is dropped
-or added according to the fallback model's capabilities. The setting is not a
-fine-tuning mechanism: provider weights never change.
+`ThinkingConfig.thinking_level` for Gemini-native providers and as
+`reasoning_effort` for OpenAI-compatible providers, and only when the resolved
+model advertises the level. OpenRouter exposes reasoning text as streamed
+deltas; the client marks those deltas as thoughts, so the TUI and line mode show
+them as `THINKING` output. Fallback models receive a freshly built
+configuration, so a level is dropped or added according to the fallback model's
+capabilities. The setting is not a fine-tuning mechanism: provider weights never
+change.
 
 Role generation profiles live in `llm/generation.py`. Each non-basic role
 defines temperature, top-p, and top-k weights; `basic` deliberately leaves
@@ -418,10 +476,15 @@ as normal tool results so the agent can recover safely.
 ### Authentication and credentials
 
 The `auth` package supports Google OAuth and API-key authentication.
-`credentials_store.py` is the only component responsible for persistent secret
-storage and should use the operating system keyring where available. Tokens and
-API keys must never be written to source-controlled configuration, prompts, or
-telemetry.
+`api_key.py` resolves the key and decides the endpoint with the precedence
+`GEMINI_BASE_URL` > stored provider > key prefix > Google. `commands/auth.py`
+performs the login-time probe when the prefix is unknown, using the Gemini
+`models.list` call or an OpenAI-compatible `GET /models` with Bearer auth
+depending on the provider's `api_style`, then stores the resulting provider id. `credentials_store.py` is the only component responsible
+for persistent secret storage and should use the operating system keyring where
+available. It stores the key and the provider id in separate keyring slots;
+neither tokens nor provider metadata are written to source-controlled
+configuration. Tokens and API keys must never appear in prompts or telemetry.
 
 The CLI initiates authentication, but the LLM client consumes credentials
 through the authentication abstraction. This separation prevents UI concerns

@@ -64,6 +64,19 @@ The intended distinction is the combination of product focus and architecture:
 - **Gemini-first model experience.** Model selection, usage information,
   bounded retries, and controlled model fallback are treated as first-class
   concerns.
+- **Automatic provider detection.** `login` identifies the provider from the
+  key (Google for `AIza…`, OpenRouter for `sk-or-…`) and probes the registered
+  endpoints when the prefix is unfamiliar, so `BASE_URL` is optional. Each
+  provider declares its wire protocol: Google uses the Gemini API and
+  OpenRouter uses its OpenAI-compatible Chat Completions API. `--provider`
+  overrides detection, and `GEMINI_BASE_URL` remains available for custom
+  Gemini gateways. Opening `/model` discovers models from the active endpoint,
+  keeps only Gemini/Gemma tool-capable text entries, enriches built-in metadata
+  with what the provider reports, and registers additional Gemini/Gemma models
+  so they can be selected. The menu shows the provider name, context windows,
+  and a summary of reported versus usable entries. `providers list` and
+  `providers detect` expose the same information from the command line.
+  OpenRouter reasoning is streamed into the UI as thoughts.
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such
@@ -71,7 +84,8 @@ The intended distinction is the combination of product focus and architecture:
   selected role's temperature, top-p, and top-k weights.
 - **Explicit thinking control.** `/thinking`, `--thinking`, and
   `GEMINI_THINKING_LEVEL` select auto, minimal, low, medium, or high reasoning
-  depth for models that support it.
+  depth for models that support it. Gemini-native providers use
+  `ThinkingConfig`; OpenAI-compatible providers send `reasoning_effort`.
 - **One tool system.** Built-in capabilities and tools discovered through MCP
   are exposed through a common validated registry.
 - **Safety at the execution boundary.** Sensitive actions are designed to use
@@ -102,6 +116,13 @@ uv run gemini-cli-py run "Summarize this repository"
 uv run gemini-cli-py run "Design the migration plan" --thinking high
 ```
 
+Inspect providers without storing a key:
+
+```bash
+uv run gemini-cli-py providers list
+uv run gemini-cli-py providers detect --api-key "sk-or-…"
+```
+
 Copy `.env.example` to `.env` for local configuration, and
 `GEMINI.md.example` to `GEMINI.md` for project-specific instructions.
 
@@ -127,17 +148,17 @@ gemini-cli-py chat
 
 ## Highlights
 
-- **Interactive TUI.** Full-screen Textual UI with streaming Markdown, themes,
-  a context-window panel, and inline activity for thoughts, tools, and command
-  output. Select text to copy it; press `Esc` to stop a response.
-- **Gemini-first runtime.** Model registry, bounded retries, fallback, custom
-  models, and streaming responses.
-- **One tool system.** Filesystem, shell, web, and code-search tools behind a
-  validated registry, with fail-closed approvals and a subprocess or Docker
-  sandbox.
+- **One agent, two interfaces.** A full-screen Textual TUI with streaming
+  Markdown and one-shot `run` share the same runtime, reasoning, and tool
+  activity.
+- **Provider-aware models.** Automatic Google/OpenRouter detection, live model
+  discovery with provider metadata, thinking levels, retries, and usage
+  accounting.
+- **Safe, extensible tools.** Validated filesystem, shell, web, and code-search
+  tools with fail-closed approvals and a subprocess or Docker sandbox; MCP is
+  planned.
 - **Project-aware.** Typed settings, `GEMINI.md`/`AGENTS.md` context, assistant
   roles, slash commands, and persisted model/theme choices.
-- **Scriptable.** The same agent runtime powers `chat` and one-shot `run`.
 
 ## Demo
 

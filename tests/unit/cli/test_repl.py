@@ -102,6 +102,17 @@ class FakeIndicator:
         self.closed = True
 
 
+class FakeClient:
+    """Client stub for endpoint model discovery."""
+
+    def __init__(self) -> None:
+        self.discoveries = 0
+
+    async def list_available_models(self) -> list[str]:
+        self.discoveries += 1
+        return []
+
+
 class FakeRuntime:
     """Minimal runtime surface used by both interfaces."""
 
@@ -119,11 +130,12 @@ class FakeRuntime:
             role=role,
             thinking_level=thinking,
         )
+        self.client = FakeClient()
         self.agent = FakeAgent(events)
         self.context_window = FakeContext()
         self.closed = False
 
-    def close(self) -> None:
+    async def close(self) -> None:
         self.closed = True
 
 
@@ -1539,3 +1551,78 @@ def test_menu_option_defaults() -> None:
     option = MenuOption("value", "Label")
 
     assert option.description == ""
+
+
+def test_model_options_include_discovered_models() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
+
+    register_endpoint_catalog(["gemini-9-flash-preview"])
+
+    options = model_options()
+
+    assert "gemini-9-flash-preview" in {option.value for option in options}
+
+
+def test_model_options_include_context_windows() -> None:
+    options = model_options()
+
+    option = next(item for item in options if item.value == "gemini-3.8-flash")
+    assert "1,048,576 context" in option.description
+
+
+def test_discovery_summary_reports_provider_and_counts() -> None:
+    from gemini_cli.cli.tui.repl import discovery_summary
+    from gemini_cli.llm import register_endpoint_catalog
+
+    class _Runtime:
+        settings = Settings(
+            _env_file=None,
+            base_url="https://openrouter.ai/api/v1",
+        )
+
+    register_endpoint_catalog(
+        ["gemini-3.8-flash", "gemini-9-flash-preview"],
+        scanned=10,
+    )
+
+    summary = discovery_summary(_Runtime(), 2)
+
+    assert summary == (
+        "OpenRouter: 2 supported model(s) of 10 reported (1 provider-only hidden)."
+    )
+
+
+async def test_tui_model_menu_discovers_endpoint_models() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.widgets import MenuScreen
+
+    runtime = FakeRuntime()
+    app = GeminiApp(runtime)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.press("slash", "m", "o", "d", "e", "l", "enter")
+        await pilot.pause()
+        assert isinstance(app.screen, MenuScreen)
+        await pilot.press("escape")
+        await pilot.pause()
+
+    assert runtime.client.discoveries == 1
+
+
+def test_model_options_hide_models_the_endpoint_does_not_report() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
+
+    register_endpoint_catalog(["gemini-3.8-flash"])
+
+    assert {option.value for option in model_options()} == {"gemini-3.8-flash"}
+
+
+def test_model_options_keep_an_unsupported_current_model() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
+
+    register_endpoint_catalog(["gemini-3.8-flash"])
+
+    options = model_options("gemini-4-argon")
+
+    assert options[-1].value == "gemini-4-argon"
+    assert "current model" in options[-1].label
