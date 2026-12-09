@@ -1047,7 +1047,7 @@ def test_create_client_passes_the_configured_base_url(
     assert captured["http_options"].base_url == "https://openrouter.ai/api/v1"
 
 
-async def test_list_available_models_registers_gemini_models(
+async def test_list_available_models_keeps_only_registered_models(
     settings: Settings,
     fake_sdk: FakeSdkClient,
 ) -> None:
@@ -1068,17 +1068,16 @@ async def test_list_available_models_registers_gemini_models(
     ]
     client = GeminiClient(settings, api_key=TEST_KEY)
     try:
-        added = await client.list_available_models()
+        supported = await client.list_available_models()
     finally:
         client.close()
 
-    assert added == ["gemini-9-flash-preview"]
+    assert supported == ["gemini-3.8-flash"]
     assert fake_sdk.models.list_calls[0]["config"] == {"page_size": 1000}
 
-    from gemini_cli.llm import MODEL_REGISTRY, resolve_model
+    from gemini_cli.llm import MODEL_REGISTRY
 
-    assert MODEL_REGISTRY["gemini-9-flash-preview"].fallback is None
-    assert resolve_model("gemini-9-flash-preview").name == "gemini-9-flash-preview"
+    assert "gemini-9-flash-preview" not in MODEL_REGISTRY
 
 
 async def test_list_available_models_maps_errors(
@@ -1101,18 +1100,22 @@ async def test_list_available_models_skips_names_without_generate_content(
     fake_sdk: FakeSdkClient,
 ) -> None:
     fake_sdk.models.list_page = [
-        SimpleNamespace(name="models/gemini-old", supported_actions=["countTokens"]),
         SimpleNamespace(
-            name="models/gemini-new", supported_actions=["generateContent"]
+            name="models/gemini-3.8-flash",
+            supported_actions=["countTokens"],
+        ),
+        SimpleNamespace(
+            name="models/gemini-3.7-flash",
+            supported_actions=["generateContent"],
         ),
     ]
     client = GeminiClient(settings, api_key=TEST_KEY)
     try:
-        added = await client.list_available_models()
+        supported = await client.list_available_models()
     finally:
         client.close()
 
-    assert added == ["gemini-new"]
+    assert supported == ["gemini-3.7-flash"]
 
 
 def test_create_client_leaves_the_endpoint_to_the_sdk_when_unset(
@@ -1131,3 +1134,46 @@ def test_create_client_leaves_the_endpoint_to_the_sdk_when_unset(
     client_module._create_client(configured, TEST_KEY)
 
     assert captured["http_options"].base_url is None
+
+
+async def test_list_available_models_keeps_only_tool_capable_chat_models(
+    settings: Settings,
+    fake_sdk: FakeSdkClient,
+) -> None:
+    fake_sdk.models.list_page = [
+        SimpleNamespace(
+            name="google/gemini-3.8-flash",
+            supported_parameters=["tools", "temperature"],
+            architecture={"output_modalities": ["text"]},
+        ),
+        SimpleNamespace(
+            name="google/gemini-4-argon",
+            supported_parameters=["temperature"],
+            architecture={"output_modalities": ["text"]},
+        ),
+        SimpleNamespace(
+            name="google/gemini-4-carbon",
+            supported_parameters=["tools"],
+            architecture={"output_modalities": ["image"]},
+        ),
+        SimpleNamespace(
+            name="google/gemini-4-neon",
+            supported_parameters=[],
+            architecture={"output_modalities": ["decisions"]},
+        ),
+        SimpleNamespace(
+            name="google/gemini-2.5-flash-image",
+            supported_parameters=["tools"],
+            architecture={"output_modalities": ["text"]},
+        ),
+    ]
+    client = GeminiClient(settings, api_key=TEST_KEY)
+    try:
+        supported = await client.list_available_models()
+    finally:
+        client.close()
+
+    from gemini_cli.llm import endpoint_model_id
+
+    assert supported == ["gemini-3.8-flash"]
+    assert endpoint_model_id("gemini-3.8-flash") == "google/gemini-3.8-flash"

@@ -437,7 +437,7 @@ async def test_line_mode_model_menu_lists_discovered_models() -> None:
         output=write,
     )
 
-    assert "Discovered models: gemini-9-flash-preview" in "".join(parts)
+    assert "Supported models: gemini-9-flash-preview" in "".join(parts)
 
 
 async def test_line_mode_model_menu_reports_discovery_failure() -> None:

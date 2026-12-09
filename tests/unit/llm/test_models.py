@@ -277,7 +277,7 @@ def test_supported_models_are_unfiltered_before_discovery() -> None:
 
 
 def test_endpoint_catalog_hides_unreported_builtins() -> None:
-    models.register_discovered_models(
+    supported = models.register_endpoint_catalog(
         [
             "gemini-3.8-flash",
             "gemini-9-flash-preview",
@@ -285,33 +285,62 @@ def test_endpoint_catalog_hides_unreported_builtins() -> None:
         ]
     )
 
-    assert [model.name for model in models.supported_models()] == [
-        "gemini-3.8-flash",
-        "gemini-9-flash-preview",
-    ]
+    assert supported == ["gemini-3.8-flash"]
+    assert [model.name for model in models.supported_models()] == ["gemini-3.8-flash"]
     assert models.is_model_supported("gemini-3.8-flash") is True
-    assert models.is_model_supported("gemini-9-flash-preview") is True
+    assert models.is_model_supported("gemini-9-flash-preview") is False
     assert models.is_model_supported("gemini-4-argon") is False
 
 
+def test_provider_only_models_are_never_registered() -> None:
+    models.register_endpoint_catalog(["gemini-3.8-flash", "gemini-9-flash-preview"])
+
+    with pytest.raises(UnknownModelError):
+        get_model("gemini-9-flash-preview")
+    assert "gemini-9-flash-preview" not in MODEL_REGISTRY
+
+
+def test_prefixed_provider_ids_map_to_builtin_models() -> None:
+    supported = models.register_endpoint_catalog(["models/google/gemini-3.8-flash"])
+
+    assert supported == ["gemini-3.8-flash"]
+    assert models.endpoint_model_id("gemini-3.8-flash") == "google/gemini-3.8-flash"
+    assert models.endpoint_model_id("gemini-4-argon") == "gemini-4-argon"
+
+
 def test_empty_catalog_does_not_hide_every_model() -> None:
-    models.register_discovered_models([])
-    models.register_discovered_models(["text-embedding-004"])
+    models.register_endpoint_catalog([])
+    models.register_endpoint_catalog(["text-embedding-004"])
 
     assert len(models.supported_models()) == len(MODEL_REGISTRY)
 
 
 def test_clear_resets_the_endpoint_catalog() -> None:
-    models.register_discovered_models(["gemini-3.8-flash"])
-    models.clear_discovered_models()
+    models.register_endpoint_catalog(["gemini-3.8-flash"])
+    models.clear_endpoint_catalog()
 
     assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)
+    assert models.endpoint_model_id("gemini-3.8-flash") == "gemini-3.8-flash"
 
 
 def test_catalog_with_only_builtins_is_still_cleared() -> None:
-    models.register_discovered_models(["gemini-3.8-flash"])
+    models.register_endpoint_catalog(["gemini-3.8-flash"])
     assert len(models.supported_models()) == 1
 
-    models.clear_discovered_models()
+    models.clear_endpoint_catalog()
 
     assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)
+
+
+def test_catalog_with_no_usable_models_empties_the_menu() -> None:
+    supported = models.register_endpoint_catalog(["gemini-9-flash-preview"], scanned=5)
+
+    assert supported == []
+    assert models.supported_models() == []
+    assert models.is_model_supported("gemini-3.8-flash") is False
+
+
+def test_zero_scanned_entries_leave_the_catalog_unchanged() -> None:
+    models.register_endpoint_catalog([], scanned=0)
+
+    assert len(models.supported_models()) == len(MODEL_REGISTRY)

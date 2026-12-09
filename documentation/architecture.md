@@ -322,10 +322,9 @@ The `llm` package isolates all Gemini-specific behavior:
   `1.0`.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
-  strict for internal registry lookups. Gemini-family names reported by the
-  configured endpoint are added to a separate discovered registry with generic
-  metadata and no fallback, so a provider catalogue can never overwrite
-  built-in entries;
+  strict for internal registry lookups. The registry itself is closed: an
+  endpoint catalogue can only report which built-in models are available, never
+  add or overwrite an entry;
 - `retry.py` applies bounded exponential backoff to transient failures and
   rate limits;
 - `prompts/system.py` composes trusted system instructions;
@@ -345,15 +344,19 @@ Bearer token. The detected provider is stored next to the key in the keyring;
 optional escape hatch for custom gateways and wins over detection; a custom URL
 is always treated as Gemini-native. Settings accept an empty value
 (auto-detect) and reject malformed, credential-bearing, or query-bearing
-overrides before a request is made. Models discovered from the endpoint keep the same Gemini wire
-protocol and tool-call flow; only the endpoint changes. Discovery is explicit
-— `/model` in the TUI and the line-mode `/model` command query the endpoint and
-register Gemini/Gemma names — and a failed lookup is reported without breaking
-the session. The built-in registry remains the source of model metadata, but
-once the endpoint reports a non-empty catalog the model menu is restricted to
-it: built-ins the provider does not offer are hidden, while the currently
-configured model stays visible with a warning. An empty or failed catalog
-leaves every built-in available so the application keeps working offline.
+overrides before a request is made. Models discovered from the endpoint keep
+the same Gemini wire protocol and tool-call flow; only the endpoint changes.
+Discovery is explicit — `/model` in the TUI and the line-mode `/model` command
+query the endpoint — and a failed lookup is reported without breaking the
+session. The catalogue is first reduced to chat models that produce text and
+advertise function tools (image, audio, live, embedding, and decision entries
+are dropped), then matched against the built-in registry. The registry is a
+whitelist: provider-only models are never registered or shown. Built-ins the
+provider does not offer are hidden, while the currently configured model stays
+visible with a warning. An empty or failed catalogue leaves every built-in
+available so the application keeps working offline. Provider ids that prefix
+names (for example `google/gemini-3.8-flash`) map back to the built-in model;
+requests use the provider id while the UI keeps the stable name.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors

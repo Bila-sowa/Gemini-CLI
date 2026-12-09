@@ -466,7 +466,7 @@ class GeminiApp(App[None]):
             return
         if discovered:
             self._write_info(
-                f"Discovered {len(discovered)} model(s) from "
+                f"Endpoint offers {len(discovered)} supported model(s): "
                 f"{self.runtime.settings.base_url}."
             )
         current = self.runtime.settings.model

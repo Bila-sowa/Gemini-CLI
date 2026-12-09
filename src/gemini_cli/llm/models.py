@@ -9,6 +9,7 @@ from enum import StrEnum
 from typing import Any
 
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL, THINKING_LEVELS
+from gemini_cli.llm.catalog import is_chat_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -267,27 +268,19 @@ BUILTIN_MODEL_REGISTRY: dict[str, ModelInfo] = {
 }
 
 
-# Models reported by the active endpoint at runtime. They are kept separate
-# from the built-in registry so discovery can never overwrite published
-# metadata or introduce a fallback chain for a provider-specific name.
-_discovered_models: dict[str, ModelInfo] = {}
-
 # Names the active endpoint reported. ``None`` means discovery has not produced
-# a usable answer yet, so every known model is offered. Once a non-empty catalog
-# arrives, the model menu is restricted to it.
+# a usable answer yet, so every built-in model is offered. Once a catalog
+# arrives, the model menu is restricted to the built-in models it contains.
 _endpoint_models: frozenset[str] | None = None
 
-# Every model the application knows about right now: the built-in registry plus
-# models discovered from the configured endpoint. The dict is updated in place
-# so modules that imported it keep seeing the current view.
+# Provider ids reported for built-in models, for endpoints that prefix names
+# (``google/gemini-3.8-flash``). Requests use the provider id while the
+# registry, history, and menu keep the stable built-in name.
+_endpoint_model_ids: dict[str, str] = {}
+
+# The CLI's model registry. Only built-in entries are ever registered: provider
+# catalogues can hide a model, but they cannot add one the CLI does not know.
 MODEL_REGISTRY: dict[str, ModelInfo] = dict(BUILTIN_MODEL_REGISTRY)
-
-
-def _refresh_registry_view() -> None:
-    """Rebuild :data:`MODEL_REGISTRY` in place after discovery changes."""
-    MODEL_REGISTRY.clear()
-    MODEL_REGISTRY.update(BUILTIN_MODEL_REGISTRY)
-    MODEL_REGISTRY.update(_discovered_models)
 
 
 class UnknownModelError(ValueError):
@@ -300,8 +293,8 @@ class UnknownModelError(ValueError):
 
 
 def _all_model_names() -> set[str]:
-    """Return every known model name, built-in and discovered."""
-    return {*BUILTIN_MODEL_REGISTRY, *_discovered_models}
+    """Return every model name the CLI registers."""
+    return set(BUILTIN_MODEL_REGISTRY)
 
 
 @dataclass(frozen=True)
@@ -392,64 +385,82 @@ def resolve_model(name: str) -> ModelInfo:
     )
 
 
-def is_discovered_model(name: str) -> bool:
-    """Return whether *name* was reported by the configured endpoint."""
-    return name in _discovered_models
+def canonical_model_name(name: str) -> str:
+    """Normalize a provider model id to the CLI's registry key.
+
+    Google prefixes ids with ``models/`` and OpenAI-style providers may prefix
+    them with an organization (``google/gemini-3.8-flash``). The last path
+    segment is the stable name the CLI registers.
+    """
+    normalized = name.strip().removeprefix("models/")
+    return normalized.rsplit("/", 1)[-1]
 
 
-def register_discovered_models(names: Iterable[str]) -> list[str]:
-    """Record the Gemini-family model names reported by the active endpoint.
+def register_endpoint_catalog(
+    names: Iterable[str],
+    *,
+    scanned: int | None = None,
+) -> list[str]:
+    """Restrict the model menu to the built-in models this endpoint offers.
 
-    Built-in entries keep their published metadata and fallback chain; names
-    that are not built in are added to the discovered registry with generic
-    metadata. Non-Gemini families, malformed names, and empty catalogs are
-    ignored, so a provider catalogue can neither flood the model menu nor hide
-    every built-in model by returning nothing usable.
+    Only names that map to an entry in :data:`BUILTIN_MODEL_REGISTRY` are
+    recorded. Provider-only models, non-chat entries, and malformed names are
+    ignored and never registered, so the CLI's model list stays authoritative.
+
+    ``scanned`` is the number of raw catalogue entries the endpoint returned. A
+    non-empty catalogue where every entry was filtered out is authoritative: it
+    means the provider offers no usable model, so the menu is emptied rather
+    than falling back to built-ins that may not exist. A missing or zero count
+    leaves the current catalog unchanged.
 
     Returns:
-        The names that were added to the discovered registry.
+        The built-in model names the endpoint supports, in catalogue order.
     """
-    reported: list[str] = []
-    added: list[str] = []
+    supported: list[str] = []
+    provider_ids: dict[str, str] = {}
+    seen: set[str] = set()
     for name in names:
-        candidate = name.strip()
-        if not _is_valid_custom_model_name(candidate):
+        if not _is_valid_custom_model_name(name.strip()):
             continue
-        lowered = candidate.lower()
-        if "gemini" not in lowered and "gemma" not in lowered:
+        reported = name.strip().removeprefix("models/")
+        canonical = canonical_model_name(reported)
+        if canonical not in BUILTIN_MODEL_REGISTRY or canonical in seen:
             continue
-        reported.append(candidate)
-        if candidate in BUILTIN_MODEL_REGISTRY or candidate in _discovered_models:
+        if not is_chat_model_name(canonical):
             continue
-        _discovered_models[candidate] = ModelInfo(
-            name=candidate,
-            display_name=candidate,
-            tier=ModelTier.FLASH,
-            context_window=CUSTOM_MODEL_CONTEXT_WINDOW,
-            max_output_tokens=CUSTOM_MODEL_MAX_OUTPUT_TOKENS,
-            description="Model discovered from the configured API endpoint.",
-            fallback=None,
-        )
-        added.append(candidate)
+        seen.add(canonical)
+        supported.append(canonical)
+        if reported != canonical:
+            provider_ids[canonical] = reported
 
-    if not reported:
+    global _endpoint_models
+    if not supported and scanned:
+        # The endpoint answered but nothing usable survived the filters.
+        _endpoint_models = frozenset()
+        _endpoint_model_ids.clear()
         return []
 
-    global _endpoint_models
-    _endpoint_models = frozenset(reported)
-    if added:
-        _refresh_registry_view()
-    return added
+    if not supported:
+        return []
+
+    _endpoint_models = frozenset(supported)
+    _endpoint_model_ids.clear()
+    _endpoint_model_ids.update(provider_ids)
+    return supported
 
 
-def clear_discovered_models() -> None:
-    """Forget every discovered model and the endpoint catalog."""
+def clear_endpoint_catalog() -> None:
+    """Forget the endpoint catalog and any provider id aliases."""
     global _endpoint_models
-    if not _discovered_models and _endpoint_models is None:
+    if _endpoint_models is None and not _endpoint_model_ids:
         return
-    _discovered_models.clear()
     _endpoint_models = None
-    _refresh_registry_view()
+    _endpoint_model_ids.clear()
+
+
+def endpoint_model_id(name: str) -> str:
+    """Return the provider id for a registered model, or *name* unchanged."""
+    return _endpoint_model_ids.get(name, name)
 
 
 def is_model_supported(name: str) -> bool:
@@ -539,13 +550,14 @@ __all__ = [
     "ModelTier",
     "ToolDefinition",
     "UnknownModelError",
-    "clear_discovered_models",
+    "canonical_model_name",
+    "clear_endpoint_catalog",
+    "endpoint_model_id",
     "get_fallback",
     "get_model",
-    "is_discovered_model",
     "is_model_supported",
     "list_models",
-    "register_discovered_models",
+    "register_endpoint_catalog",
     "resolve_model",
     "sampling_warning_for",
     "supported_models",

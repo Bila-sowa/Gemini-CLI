@@ -1553,14 +1553,14 @@ def test_menu_option_defaults() -> None:
     assert option.description == ""
 
 
-def test_model_options_include_discovered_models() -> None:
-    from gemini_cli.llm import register_discovered_models
+def test_model_options_never_include_provider_only_models() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
 
-    register_discovered_models(["gemini-9-flash-preview"])
+    register_endpoint_catalog(["gemini-9-flash-preview"])
 
     options = model_options()
 
-    assert "gemini-9-flash-preview" in {option.value for option in options}
+    assert "gemini-9-flash-preview" not in {option.value for option in options}
 
 
 async def test_tui_model_menu_discovers_endpoint_models() -> None:
@@ -1581,17 +1581,17 @@ async def test_tui_model_menu_discovers_endpoint_models() -> None:
 
 
 def test_model_options_hide_models_the_endpoint_does_not_report() -> None:
-    from gemini_cli.llm import register_discovered_models
+    from gemini_cli.llm import register_endpoint_catalog
 
-    register_discovered_models(["gemini-3.8-flash"])
+    register_endpoint_catalog(["gemini-3.8-flash"])
 
     assert {option.value for option in model_options()} == {"gemini-3.8-flash"}
 
 
 def test_model_options_keep_an_unsupported_current_model() -> None:
-    from gemini_cli.llm import register_discovered_models
+    from gemini_cli.llm import register_endpoint_catalog
 
-    register_discovered_models(["gemini-3.8-flash"])
+    register_endpoint_catalog(["gemini-3.8-flash"])
 
     options = model_options("gemini-4-argon")
 

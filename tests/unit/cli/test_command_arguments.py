@@ -93,9 +93,10 @@ def test_empty_theme_is_rejected() -> None:
         parse_theme_argument("")
 
 
-def test_discovered_model_is_accepted() -> None:
-    from gemini_cli.llm import register_discovered_models
+def test_provider_only_model_is_rejected() -> None:
+    from gemini_cli.llm import register_endpoint_catalog
 
-    register_discovered_models(["gemini-9-flash-preview"])
+    register_endpoint_catalog(["gemini-9-flash-preview"])
 
-    assert parse_model_argument("  GEMINI-9-FLASH-PREVIEW ") == "gemini-9-flash-preview"
+    with pytest.raises(CommandArgumentError, match="Unknown model"):
+        parse_model_argument("gemini-9-flash-preview")

@@ -70,8 +70,9 @@ The intended distinction is the combination of product focus and architecture:
   provider declares its wire protocol: Google uses the Gemini API and
   OpenRouter uses its OpenAI-compatible API. `--provider` overrides detection,
   and `GEMINI_BASE_URL` remains available for custom Gemini gateways. Opening
-  `/model` discovers the models the active endpoint exposes and hides built-in
-  models it does not offer.
+  `/model` discovers models from the active endpoint, keeps only tool-capable
+  text entries, and matches them against the CLI's registered models, so
+  provider-only entries never appear and unsupported built-ins are hidden.
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
 - **Role-based assistance.** Users can switch between focused profiles such

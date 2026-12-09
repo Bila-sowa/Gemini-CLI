@@ -372,7 +372,7 @@ async def _handle_slash(
                 else:
                     if discovered:
                         names = ", ".join(discovered)
-                        write(f"Discovered models: {names}\n")
+                        write(f"Supported models: {names}\n")
                 write(
                     "/model needs the full-screen UI for the menu. "
                     "Use /model <name> in line mode.\n"

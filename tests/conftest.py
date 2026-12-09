@@ -33,10 +33,10 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _reset_discovered_models() -> Iterator[None]:
-    """Keep endpoint-discovered models from leaking between tests."""
-    from gemini_cli.llm.models import clear_discovered_models
+def _reset_endpoint_catalog() -> Iterator[None]:
+    """Keep the endpoint catalog from leaking between tests."""
+    from gemini_cli.llm.models import clear_endpoint_catalog
 
-    clear_discovered_models()
+    clear_endpoint_catalog()
     yield
-    clear_discovered_models()
+    clear_endpoint_catalog()
