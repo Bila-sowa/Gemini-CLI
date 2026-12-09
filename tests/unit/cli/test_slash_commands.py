@@ -81,7 +81,7 @@ class FakeRuntime:
         self.context_window = FakeContext()
         self.closed = False
 
-    def close(self) -> None:
+    async def close(self) -> None:
         self.closed = True
 
 

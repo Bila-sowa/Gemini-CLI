@@ -153,7 +153,7 @@ async def test_build_runtime_registers_builtin_tools(
         assert runtime.system_prompt
         assert runtime.agent is not None
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_applies_model_and_role_overrides(
@@ -179,7 +179,7 @@ async def test_build_runtime_applies_model_and_role_overrides(
         assert runtime.settings.thinking_level == "high"
         assert runtime.settings.allowed_roots == [tmp_path]
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_accepts_custom_model(
@@ -200,7 +200,7 @@ async def test_build_runtime_accepts_custom_model(
         assert runtime.context.max_tokens == 1_040_384
         assert runtime.context_window.budget_tokens == 1_040_384
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def test_build_runtime_rejects_invalid_model_name(
@@ -225,7 +225,7 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             closed.append(True)
 
     async def fake_build(
@@ -667,7 +667,7 @@ def test_chat_uses_tui_when_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     repl_calls: list[object] = []
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             closed.append(True)
 
     async def fake_build(settings: Settings, **kwargs: object) -> FakeRuntime:
@@ -703,7 +703,7 @@ def test_chat_no_tui_flag_forces_line_mode(
     recorded: list[bool] = []
 
     class FakeRuntime:
-        def close(self) -> None:
+        async def close(self) -> None:
             pass
 
     async def fake_build(settings: Settings, **kwargs: object) -> FakeRuntime:
@@ -959,6 +959,7 @@ async def test_build_runtime_uses_the_resolved_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from gemini_cli.llm import OpenAIClient
     from gemini_cli.llm.providers import get_provider
 
     monkeypatch.chdir(tmp_path)
@@ -974,5 +975,30 @@ async def test_build_runtime_uses_the_resolved_endpoint(
     runtime = await build_runtime(Settings(_env_file=None, allowed_roots=[]))
     try:
         assert runtime.settings.base_url == "https://openrouter.ai/api/v1"
+        assert isinstance(runtime.client, OpenAIClient)
     finally:
-        runtime.close()
+        await runtime.close()
+
+
+async def test_build_runtime_selects_the_gemini_client_for_google(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.llm import GeminiClient
+    from gemini_cli.llm.providers import get_provider
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "gemini_cli.cli.runtime.resolve_api_key",
+        lambda settings: ResolvedApiKey(
+            key="test-key",
+            source="keyring",
+            provider=get_provider("google"),
+        ),
+    )
+
+    runtime = await build_runtime(Settings(_env_file=None, allowed_roots=[]))
+    try:
+        assert isinstance(runtime.client, GeminiClient)
+    finally:
+        await runtime.close()

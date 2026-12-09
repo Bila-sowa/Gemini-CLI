@@ -447,7 +447,7 @@ class GeminiApp(App[None]):
             self._write_info(f"Error: {exc}")
             return False
 
-        self.runtime.close()
+        await self.runtime.close()
         self.runtime = replacement
         self.session.model = replacement.settings.model
         self.session.role = replacement.settings.role

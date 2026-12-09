@@ -11,7 +11,7 @@ The architecture has the following goals:
 
 - provide both interactive and one-shot command-line workflows;
 - keep the agent loop independent from a specific user interface;
-- isolate Gemini SDK details behind a dedicated LLM client;
+- isolate provider SDK details behind dedicated LLM clients;
 - expose built-in and MCP-provided capabilities through one tool abstraction;
 - require explicit approval for potentially dangerous operations;
 - support project-specific instructions and predictable configuration
@@ -87,10 +87,14 @@ gemini_cli/
 │       │   └── context_manager.py
 │       ├── llm/
 │       │   ├── __init__.py
+│       │   ├── catalog.py
 │       │   ├── client.py
 │       │   ├── generation.py
 │       │   ├── models.py
+│       │   ├── openai_client.py
+│       │   ├── providers.py
 │       │   ├── retry.py
+│       │   ├── types.py
 │       │   └── prompts/
 │       │       ├── system.py
 │       │       └── templates/
@@ -303,14 +307,21 @@ provider is not assumed to expose a remaining-token endpoint.
 
 `core/streaming.py` defines the stable `AgentEvent` contract. Both the
 interactive TUI and non-interactive command can consume these events without
-importing the Gemini SDK.
+importing a provider SDK.
 
 ### LLM integration
 
-The `llm` package isolates all Gemini-specific behavior:
+The `llm` package isolates all provider-specific behavior:
 
+- `types.py` holds the provider-neutral message, tool-call, usage, stream, and
+  error types that every client shares, so higher layers never import a
+  provider SDK;
 - `client.py` wraps the `google-genai` SDK and maps SDK request and response
-  types to internal application models;
+  types to the internal models;
+- `openai_client.py` wraps the official `openai` SDK for OpenAI-compatible
+  providers such as OpenRouter. It maps Chat Completions messages, function
+  tools, streamed deltas, reasoning text, and usage onto the same domain types,
+  so the agent loop, session, and UI are unaware of the wire protocol;
 - `models.py` defines supported Gemini and Gemma models and controlled fallback
   behavior, such as switching from a Pro model to Flash when policy allows it.
   Each entry declares the thinking levels it supports; Gemini 3/4 families
@@ -344,19 +355,24 @@ Bearer token. The detected provider is stored next to the key in the keyring;
 optional escape hatch for custom gateways and wins over detection; a custom URL
 is always treated as Gemini-native. Settings accept an empty value
 (auto-detect) and reject malformed, credential-bearing, or query-bearing
-overrides before a request is made. Models discovered from the endpoint keep
-the same Gemini wire protocol and tool-call flow; only the endpoint changes.
-Discovery is explicit — `/model` in the TUI and the line-mode `/model` command
-query the endpoint — and a failed lookup is reported without breaking the
-session. The catalogue is first reduced to chat models that produce text and
-advertise function tools (image, audio, live, embedding, and decision entries
-are dropped), then matched against the built-in registry. The registry is a
-whitelist: provider-only models are never registered or shown. Built-ins the
-provider does not offer are hidden, while the currently configured model stays
-visible with a warning. An empty or failed catalogue leaves every built-in
-available so the application keeps working offline. Provider ids that prefix
-names (for example `google/gemini-3.8-flash`) map back to the built-in model;
-requests use the provider id while the UI keeps the stable name.
+overrides before a request is made. The runtime selects the client from
+`api_style`: Gemini-native providers use `GeminiClient`, OpenAI-compatible
+providers use `OpenAIClient`, and both stream the same domain events. Discovery
+is explicit — `/model` in the TUI and the line-mode `/model` command query the
+endpoint — and a failed lookup is reported without breaking the session. Gemini
+catalogues are read through the SDK; OpenAI-compatible catalogues are read from
+`GET /models` with a Bearer token so provider metadata such as
+`supported_parameters` is available. The catalogue is first reduced to chat
+models that produce text and advertise function tools (image, audio, live,
+embedding, and decision entries are dropped), then matched against the built-in
+registry. The registry is a whitelist: provider-only models are never registered
+or shown. Built-ins the provider does not offer are hidden, while the currently
+configured model stays visible with a warning. An empty or failed catalogue
+leaves every built-in available so the application keeps working offline.
+Provider ids that prefix names (for example `google/gemini-3.8-flash`) map back
+to the built-in model; requests use the provider id while the UI keeps the
+stable name. When discovery has not run, an OpenAI-compatible provider's
+namespace is used to qualify a registered name.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors
@@ -369,10 +385,14 @@ once; a stream is never replayed, because that would duplicate emitted text.
 
 `thinking_level` is a global setting, independent of the assistant role.
 `auto` leaves the provider default untouched; an explicit level is sent as
-`ThinkingConfig.thinking_level` only when the resolved model advertises it.
-Fallback models receive a freshly built configuration, so a level is dropped
-or added according to the fallback model's capabilities. The setting is not a
-fine-tuning mechanism: provider weights never change.
+`ThinkingConfig.thinking_level` for Gemini-native providers and as
+`reasoning_effort` for OpenAI-compatible providers, and only when the resolved
+model advertises the level. OpenRouter exposes reasoning text as streamed
+deltas; the client marks those deltas as thoughts, so the TUI and line mode show
+them as `THINKING` output. Fallback models receive a freshly built
+configuration, so a level is dropped or added according to the fallback model's
+capabilities. The setting is not a fine-tuning mechanism: provider weights never
+change.
 
 Role generation profiles live in `llm/generation.py`. Each non-basic role
 defines temperature, top-p, and top-k weights; `basic` deliberately leaves

@@ -22,6 +22,21 @@ def test_entry_name_strips_the_gemini_prefix() -> None:
     assert entry_name(entry) == "gemini-3.8-flash"
 
 
+def test_entry_name_reads_openai_style_ids() -> None:
+    assert entry_name({"id": "google/gemini-3.8-flash"}) == "google/gemini-3.8-flash"
+
+
+def test_entry_name_prefers_name_over_id() -> None:
+    entry = {"name": "models/gemini-3.8-flash", "id": "google/other"}
+
+    assert entry_name(entry) == "gemini-3.8-flash"
+
+
+def test_entry_name_rejects_entries_without_a_name_or_id() -> None:
+    assert entry_name({}) is None
+    assert entry_name({"name": "  ", "id": ""}) is None
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -114,6 +129,23 @@ def test_tool_capable_model_names_applies_every_check() -> None:
             supported_parameters=[],
             architecture={"output_modalities": ["decisions"]},
         ),
+    ]
+
+    assert tool_capable_model_names(entries) == ["google/gemini-3.8-flash"]
+
+
+def test_tool_capable_model_names_reads_openai_entries() -> None:
+    entries = [
+        {
+            "id": "google/gemini-3.8-flash",
+            "supported_parameters": ["tools"],
+            "architecture": {"output_modalities": ["text"]},
+        },
+        {
+            "id": "google/gemini-4-carbon",
+            "supported_parameters": ["tools"],
+            "architecture": {"output_modalities": ["image"]},
+        },
     ]
 
     assert tool_capable_model_names(entries) == ["google/gemini-3.8-flash"]

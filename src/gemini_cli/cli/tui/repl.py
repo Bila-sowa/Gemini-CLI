@@ -313,7 +313,7 @@ async def run_repl(
                 show_indicator=output is None,
             )
     finally:
-        runtime.close()
+        await runtime.close()
 
 
 async def _handle_slash(
@@ -445,7 +445,7 @@ async def _rebuild_runtime(
         write(f"Error: {exc}\n")
         return None
 
-    runtime.close()
+    await runtime.close()
     return replacement
 
 

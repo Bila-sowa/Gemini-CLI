@@ -43,8 +43,14 @@ def entry_field(entry: object, key: str) -> object:
 
 
 def entry_name(entry: object) -> str | None:
-    """Return the provider model id with the Gemini ``models/`` prefix removed."""
+    """Return the provider model id with the Gemini ``models/`` prefix removed.
+
+    Google reports entries under ``name`` while OpenAI-compatible catalogues
+    such as OpenRouter use ``id``. The first non-empty string wins.
+    """
     raw = entry_field(entry, "name")
+    if not isinstance(raw, str) or not raw.strip():
+        raw = entry_field(entry, "id")
     if not isinstance(raw, str):
         return None
     name = raw.strip().removeprefix("models/")

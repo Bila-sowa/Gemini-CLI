@@ -74,7 +74,7 @@ class FakeRuntime:
         self.agent = FakeAgent(events)
         self.closed = False
 
-    def close(self) -> None:
+    async def close(self) -> None:
         self.closed = True
 
 

@@ -15,7 +15,7 @@ from gemini_cli.config import Settings, load_project_context
 from gemini_cli.core.agent import Agent
 from gemini_cli.core.context_manager import ContextManager
 from gemini_cli.core.context_tracker import ContextWindowTracker
-from gemini_cli.llm import GeminiClient, resolve_model
+from gemini_cli.llm import ApiStyle, GeminiClient, OpenAIClient, resolve_model
 from gemini_cli.llm.prompts import build_system_prompt
 from gemini_cli.sandbox import (
     ApprovalCallback,
@@ -42,16 +42,16 @@ class CliRuntime:
 
     settings: Settings
     system_prompt: str
-    client: GeminiClient
+    client: GeminiClient | OpenAIClient
     registry: ToolRegistry
     approval: ApprovalManager
     context: ContextManager
     context_window: ContextWindowTracker
     agent: Agent
 
-    def close(self) -> None:
+    async def close(self) -> None:
         """Release the underlying LLM client."""
-        self.client.close()
+        await self.client.aclose()
 
 
 def register_builtin_tools(
@@ -137,7 +137,15 @@ async def build_runtime(
         window_tokens=model_info.context_window,
         reserved_output_tokens=resolved.max_output_tokens,
     )
-    client = GeminiClient(resolved, api_key=resolved_key.key)
+    client: GeminiClient | OpenAIClient
+    if resolved_key.provider.api_style is ApiStyle.OPENAI:
+        client = OpenAIClient(
+            resolved,
+            api_key=resolved_key.key,
+            provider=resolved_key.provider,
+        )
+    else:
+        client = GeminiClient(resolved, api_key=resolved_key.key)
     approval = ApprovalManager(approval_callback)
     agent = Agent(
         client,

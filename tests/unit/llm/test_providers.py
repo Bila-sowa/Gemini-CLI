@@ -90,6 +90,11 @@ def test_openrouter_speaks_the_openai_protocol() -> None:
     assert provider.base_url == "https://openrouter.ai/api/v1"
 
 
+def test_openrouter_namespaces_unqualified_model_ids() -> None:
+    assert get_provider("openrouter").model_namespace == "google"
+    assert get_provider("google").model_namespace == ""
+
+
 def test_custom_gateways_default_to_the_gemini_protocol() -> None:
     assert custom_provider("https://gateway.example.com/gemini").api_style is (
         ApiStyle.GEMINI

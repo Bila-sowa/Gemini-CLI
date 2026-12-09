@@ -1,4 +1,4 @@
-"""Known Gemini-compatible providers and API-key hints.
+"""Known API providers, their wire protocols, and API-key hints.
 
 The provider registry is the single source of truth for the endpoints the CLI
 can talk to. A key is mapped to a provider by a cheap prefix hint; when the
@@ -30,6 +30,7 @@ class ProviderInfo:
     base_url: str
     api_style: ApiStyle = ApiStyle.GEMINI
     key_prefixes: tuple[str, ...] = ()
+    model_namespace: str = ""
 
 
 PROVIDERS: dict[str, ProviderInfo] = {
@@ -45,6 +46,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         base_url="https://openrouter.ai/api/v1",
         api_style=ApiStyle.OPENAI,
         key_prefixes=("sk-or-",),
+        model_namespace="google",
     ),
 }
 

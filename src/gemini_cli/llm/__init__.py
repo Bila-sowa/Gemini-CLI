@@ -37,6 +37,7 @@ from gemini_cli.llm.models import (
     supports_thinking_level,
     thinking_display,
 )
+from gemini_cli.llm.openai_client import OpenAIClient
 from gemini_cli.llm.providers import (
     DEFAULT_PROVIDER_ID,
     PROVIDERS,
@@ -66,6 +67,7 @@ __all__ = [
     "ModelInfo",
     "ModelResponse",
     "ModelTier",
+    "OpenAIClient",
     "ProviderInfo",
     "RetryPolicy",
     "StreamEvent",
