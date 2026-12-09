@@ -58,6 +58,7 @@ gemini_cli/
 │   └── gemini_cli/
 │       ├── __init__.py
 │       ├── __main__.py
+│       ├── py.typed
 │       ├── cli/
 │       │   ├── __init__.py
 │       │   ├── app.py
@@ -109,8 +110,10 @@ gemini_cli/
 │       │   └── code/
 │       ├── mcp/
 │       │   ├── __init__.py
+│       │   ├── adapter.py
 │       │   ├── client.py
 │       │   ├── discovery.py
+│       │   ├── schema.py
 │       │   └── server_config.py
 │       ├── sandbox/
 │       │   ├── __init__.py
@@ -187,7 +190,8 @@ The `cli` package is an adapter between users and the application core:
   overrides and is suitable for scripts and CI jobs;
 - `commands/auth.py` manages login, logout, and status;
 - `commands/config.py` reads and updates user-facing configuration;
-- `commands/mcp.py` will manage configured MCP servers in Phase 9;
+- `commands/mcp.py` lists, adds, removes, and probes configured MCP servers;
+  MCP configuration is user-owned data and does not require API credentials;
 - `tui/app.py` is the full-screen Textual application: ASCII wordmark, status
   bar with version, model, thinking level, and context usage, scrollable
   conversation, prompt, context panel, and role footer;
@@ -444,15 +448,25 @@ generated parameters must be validated before execution.
 The `mcp` package extends the tool registry with tools exposed by external MCP
 servers:
 
-- `client.py` manages MCP sessions over supported transports such as stdio and
-  SSE;
-- `discovery.py` connects to configured servers, discovers their tools, and
-  registers compatible definitions;
-- `server_config.py` validates server declarations and transport settings.
+- `client.py` manages MCP sessions over stdio and SSE through the official MCP
+  SDK. It owns startup, initialization, discovery, calls, timeouts, and cleanup;
+- `server_config.py` validates server declarations and atomically stores them in
+  the user-owned `~/.gemini-cli/mcp.toml`. Project configuration cannot add MCP
+  servers because a stdio declaration is an arbitrary command;
+- `schema.py` converts an MCP `inputSchema` into a Pydantic parameter model for
+  common JSON Schema constructs and falls back to a permissive model for complex
+  schemas;
+- `adapter.py` exposes one MCP tool as a `BaseTool`, sanitizes names to the
+  provider's tool-name rules, and maps annotations to approval risk;
+- `discovery.py` connects each enabled server independently, registers its tools,
+  resolves name conflicts by prefixing the server name, and returns the live
+  clients for shutdown.
 
 MCP tools follow the same validation, approval, timeout, and result-handling
-rules as built-in tools. Server configuration is data; it must not bypass
-sandbox or approval policies.
+rules as built-in tools. `readOnlyHint` maps to a read, `destructiveHint` maps to
+a destructive action, and unannotated tools default to a write. A server-level
+risk override wins. A failed server is logged and skipped; it does not prevent
+the CLI from starting with built-in tools.
 
 ### Sandbox and approvals
 
@@ -501,7 +515,9 @@ The `config` package owns typed configuration and instruction discovery:
 - `settings.py` loads and validates settings with the precedence `environment
   variables > project configuration > global configuration > defaults`, and
   validates `role`, `thinking_level`, and `theme` against their registered
-  choices;
+  choices; MCP startup/call timeouts, output limits, enablement, and an optional
+  configuration path are part of the same settings object. `mcp_config_path` is
+  blocked in project configuration because it selects a trust boundary;
 - `env_file.py` updates one dotenv key atomically, preserving comments and
   unrelated entries; the TUI uses it for `GEMINI_MODEL`, `GEMINI_ROLE`,
   `GEMINI_THINKING_LEVEL`, and `GEMINI_THEME`;
@@ -596,6 +612,10 @@ The test suite mirrors architectural boundaries:
 - `tests/unit/mcp/` validates configuration, discovery, and protocol adapters;
 - `tests/integration/test_agent_loop.py` exercises complete think-act-observe
   scenarios with fake LLM and tool implementations;
+- `tests/integration/test_mcp_agent.py` drives an MCP tool through the real
+  adapter and agent loop over an in-process MCP transport;
+- `tests/e2e/` exercises the CLI with deterministic model and MCP fakes; tests
+  that need real external services are opt-in integration tests;
 - `tests/fixtures/mock_responses/` stores deterministic model and protocol
   responses.
 

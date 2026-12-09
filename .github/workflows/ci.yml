@@ -31,6 +31,8 @@ jobs:
         run: uv sync --all-extras --locked
       - name: Show Python version
         run: uv run python --version
+      - name: Dependency audit
+        run: uvx pip-audit --progress-spinner off
       - name: Lint
         run: uv run ruff check src/ tests/
       - name: Format check
@@ -38,4 +40,4 @@ jobs:
       - name: Type check
         run: uv run mypy
       - name: Test
-        run: uv run pytest --cov=gemini_cli --cov-report=term-missing
+        run: uv run pytest --cov=gemini_cli --cov-report=term-missing --cov-fail-under=80

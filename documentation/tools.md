@@ -153,6 +153,30 @@ regular expression and returns each match with its surrounding lines.
   binary and oversized files, a cap on scanned files, a scan deadline, and a
   per-line length limit. `max_results` counts blocks, not raw matches.
 
+## MCP tools
+
+Tools discovered from MCP servers are registered through
+`McpToolAdapter`, so they use the same `BaseTool`, `ToolRegistry.dispatch()`,
+approval, timeout, and result path as built-in tools.
+
+- MCP tool names are sanitized to the provider's tool-name pattern. A name that
+  already exists gets the server name as a prefix, then a numeric suffix if
+  needed; existing tools are never overwritten.
+- The MCP `inputSchema` becomes a Pydantic model for common JSON Schema types.
+  Complex schemas fall back to a permissive model that still exports the
+  original schema; the MCP server remains the final validator.
+- `readOnlyHint=true` maps to `RiskLevel.READ`, `destructiveHint=true` maps to
+  `RiskLevel.DESTRUCTIVE`, and unannotated tools default to `RiskLevel.WRITE`.
+  A server-level `risk_level` override takes precedence.
+- Calls are bounded by the server's `timeout_seconds`. A timeout returns a
+  failed `ToolResult` and closes the connection. Text output is capped by
+  `GEMINI_MCP_MAX_OUTPUT_BYTES`.
+- Text, image, audio, resource-link, and embedded-resource blocks are mapped to
+  safe text summaries; binary payloads are not embedded in observations.
+- MCP tool results are untrusted model observations, not system instructions.
+
+See [MCP](./mcp.md) for configuration and commands.
+
 ## Acceptance suite
 
 `tests/unit/tools/test_builtin_tools.py` registers all eight built-in tools

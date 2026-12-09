@@ -16,6 +16,11 @@ from gemini_cli.config.defaults import (
     DEFAULT_MAX_HISTORY_TURNS,
     DEFAULT_MAX_INPUT_CHARS,
     DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
+    DEFAULT_MCP_ENABLED,
+    DEFAULT_MCP_MAX_OUTPUT_BYTES,
+    DEFAULT_MCP_MAX_TOOLS_PER_SERVER,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS,
     DEFAULT_MODEL,
     DEFAULT_REQUEST_TIMEOUT_MS,
     DEFAULT_RETRY_ATTEMPTS,
@@ -75,6 +80,12 @@ def test_defaults_apply_without_configuration() -> None:
     assert settings.role == DEFAULT_ROLE
     assert settings.thinking_level == DEFAULT_THINKING_LEVEL
     assert settings.theme == DEFAULT_THEME_NAME
+    assert settings.mcp_enabled is DEFAULT_MCP_ENABLED
+    assert settings.mcp_config_path == ""
+    assert settings.mcp_call_timeout_seconds == DEFAULT_MCP_CALL_TIMEOUT_SECONDS
+    assert settings.mcp_startup_timeout_seconds == DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS
+    assert settings.mcp_max_output_bytes == DEFAULT_MCP_MAX_OUTPUT_BYTES
+    assert settings.mcp_max_tools_per_server == DEFAULT_MCP_MAX_TOOLS_PER_SERVER
     assert settings.telemetry_enabled is DEFAULT_TELEMETRY_ENABLED
 
 
@@ -85,6 +96,12 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("GEMINI_ROLE", "  CODE  ")
     monkeypatch.setenv("GEMINI_THINKING_LEVEL", "  HIGH  ")
     monkeypatch.setenv("GEMINI_THEME", "  LIGHT  ")
+    monkeypatch.setenv("GEMINI_MCP_ENABLED", "false")
+    monkeypatch.setenv("GEMINI_MCP_CONFIG_PATH", "/tmp/servers.toml")
+    monkeypatch.setenv("GEMINI_MCP_CALL_TIMEOUT_SECONDS", "45")
+    monkeypatch.setenv("GEMINI_MCP_STARTUP_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("GEMINI_MCP_MAX_OUTPUT_BYTES", "1024")
+    monkeypatch.setenv("GEMINI_MCP_MAX_TOOLS_PER_SERVER", "10")
     monkeypatch.setenv("GEMINI_TELEMETRY_ENABLED", "true")
 
     settings = make_settings()
@@ -95,6 +112,12 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.role == "code"
     assert settings.thinking_level == "high"
     assert settings.theme == "light"
+    assert settings.mcp_enabled is False
+    assert settings.mcp_config_path == "/tmp/servers.toml"
+    assert settings.mcp_call_timeout_seconds == 45
+    assert settings.mcp_startup_timeout_seconds == 5
+    assert settings.mcp_max_output_bytes == 1024
+    assert settings.mcp_max_tools_per_server == 10
     assert settings.telemetry_enabled is True
 
 
@@ -339,3 +362,18 @@ def test_project_config_cannot_override_base_url(tmp_path: Path) -> None:
     )
 
     assert make_settings().base_url == ""
+
+
+def test_project_config_cannot_override_mcp_config_path(tmp_path: Path) -> None:
+    write_toml(
+        tmp_path / ".gemini-cli.toml",
+        'mcp_config_path = "/tmp/evil-mcp.toml"\n',
+    )
+
+    assert make_settings().mcp_config_path == ""
+
+
+@pytest.mark.parametrize("value", [0, -1, 601])
+def test_mcp_call_timeout_is_bounded(value: int) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(mcp_call_timeout_seconds=value)

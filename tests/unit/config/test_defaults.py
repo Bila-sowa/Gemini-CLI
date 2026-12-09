@@ -15,6 +15,11 @@ from gemini_cli.config.defaults import (
     DEFAULT_MAX_HISTORY_TURNS,
     DEFAULT_MAX_INPUT_CHARS,
     DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
+    DEFAULT_MCP_ENABLED,
+    DEFAULT_MCP_MAX_OUTPUT_BYTES,
+    DEFAULT_MCP_MAX_TOOLS_PER_SERVER,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS,
     DEFAULT_MODEL,
     DEFAULT_REQUEST_TIMEOUT_MS,
     DEFAULT_RETRY_ATTEMPTS,
@@ -26,6 +31,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_THINKING_LEVEL,
     GLOBAL_CONFIG_DIR_NAME,
     GLOBAL_CONFIG_FILE_NAME,
+    GLOBAL_MCP_CONFIG_FILE_NAME,
     PROJECT_CONFIG_FILE_NAME,
     PROJECT_INSTRUCTION_FILES,
 )
@@ -46,6 +52,10 @@ def test_default_model_is_non_empty() -> None:
         DEFAULT_MAX_AGENT_ITERATIONS,
         DEFAULT_MAX_OUTPUT_TOKENS,
         DEFAULT_MAX_FILE_SIZE_BYTES,
+        DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
+        DEFAULT_MCP_MAX_OUTPUT_BYTES,
+        DEFAULT_MCP_MAX_TOOLS_PER_SERVER,
+        DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS,
         DEFAULT_SHELL_TIMEOUT_SECONDS,
         DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     ],
@@ -116,10 +126,16 @@ def test_telemetry_is_disabled_by_default() -> None:
     assert DEFAULT_TELEMETRY_ENABLED is False
 
 
+def test_mcp_is_enabled_by_default() -> None:
+    """MCP starts automatically when the user has configured servers."""
+    assert DEFAULT_MCP_ENABLED is True
+
+
 def test_config_file_names() -> None:
     """Configuration locations must use the documented names."""
     assert GLOBAL_CONFIG_DIR_NAME == ".gemini-cli"
     assert GLOBAL_CONFIG_FILE_NAME == "config.toml"
+    assert GLOBAL_MCP_CONFIG_FILE_NAME == "mcp.toml"
     assert PROJECT_CONFIG_FILE_NAME == ".gemini-cli.toml"
 
 

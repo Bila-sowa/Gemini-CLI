@@ -7,6 +7,7 @@ credential resolution is deliberately not part of application startup.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,12 @@ from gemini_cli.core.context_manager import ContextManager
 from gemini_cli.core.context_tracker import ContextWindowTracker
 from gemini_cli.llm import ApiStyle, GeminiClient, OpenAIClient, resolve_model
 from gemini_cli.llm.prompts import build_system_prompt
+from gemini_cli.mcp import (
+    McpConfigError,
+    McpConfigStore,
+    McpDiscovery,
+    McpRuntime,
+)
 from gemini_cli.sandbox import (
     ApprovalCallback,
     ApprovalManager,
@@ -35,6 +42,8 @@ from gemini_cli.tools.filesystem import (
 from gemini_cli.tools.shell import RunCommandTool
 from gemini_cli.tools.web import FetchUrlTool
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class CliRuntime:
@@ -48,10 +57,14 @@ class CliRuntime:
     context: ContextManager
     context_window: ContextWindowTracker
     agent: Agent
+    mcp: McpRuntime
 
     async def close(self) -> None:
-        """Release the underlying LLM client."""
-        await self.client.aclose()
+        """Release MCP sessions and the underlying LLM client."""
+        try:
+            await self.mcp.close()
+        finally:
+            await self.client.aclose()
 
 
 def register_builtin_tools(
@@ -123,50 +136,91 @@ async def build_runtime(
     registry = ToolRegistry()
     register_builtin_tools(registry, resolved, backend)
 
-    system_prompt = build_system_prompt(
-        resolved.role,
-        project.instructions,
-        [tool.name for tool in registry.list_tools()],
-    )
+    mcp = await _build_mcp_runtime(resolved, registry)
 
-    model_info = resolve_model(resolved.model)
-    context = ContextManager(
-        max_tokens=max(1, model_info.context_window - resolved.max_output_tokens),
-    )
-    context_window = ContextWindowTracker(
-        window_tokens=model_info.context_window,
-        reserved_output_tokens=resolved.max_output_tokens,
-    )
-    client: GeminiClient | OpenAIClient
-    if resolved_key.provider.api_style is ApiStyle.OPENAI:
-        client = OpenAIClient(
-            resolved,
-            api_key=resolved_key.key,
-            provider=resolved_key.provider,
+    try:
+        system_prompt = build_system_prompt(
+            resolved.role,
+            project.instructions,
+            [tool.name for tool in registry.list_tools()],
         )
-    else:
-        client = GeminiClient(resolved, api_key=resolved_key.key)
-    approval = ApprovalManager(approval_callback)
-    agent = Agent(
-        client,
-        registry,
-        approval,
-        context,
-        context_window,
-        resolved,
-        system_prompt,
-    )
 
-    return CliRuntime(
-        settings=resolved,
-        system_prompt=system_prompt,
-        client=client,
-        registry=registry,
-        approval=approval,
-        context=context,
-        context_window=context_window,
-        agent=agent,
+        model_info = resolve_model(resolved.model)
+        context = ContextManager(
+            max_tokens=max(
+                1,
+                model_info.context_window - resolved.max_output_tokens,
+            ),
+        )
+        context_window = ContextWindowTracker(
+            window_tokens=model_info.context_window,
+            reserved_output_tokens=resolved.max_output_tokens,
+        )
+        client: GeminiClient | OpenAIClient
+        if resolved_key.provider.api_style is ApiStyle.OPENAI:
+            client = OpenAIClient(
+                resolved,
+                api_key=resolved_key.key,
+                provider=resolved_key.provider,
+            )
+        else:
+            client = GeminiClient(resolved, api_key=resolved_key.key)
+        approval = ApprovalManager(approval_callback)
+        agent = Agent(
+            client,
+            registry,
+            approval,
+            context,
+            context_window,
+            resolved,
+            system_prompt,
+        )
+
+        return CliRuntime(
+            settings=resolved,
+            system_prompt=system_prompt,
+            client=client,
+            registry=registry,
+            approval=approval,
+            context=context,
+            context_window=context_window,
+            agent=agent,
+            mcp=mcp,
+        )
+    except BaseException:
+        await mcp.close()
+        raise
+
+
+async def _build_mcp_runtime(
+    settings: Settings,
+    registry: ToolRegistry,
+) -> McpRuntime:
+    """Load MCP configuration and register available external tools."""
+    if not settings.mcp_enabled:
+        logger.debug("MCP integration is disabled by configuration.")
+        return McpRuntime()
+
+    config_path = (
+        Path(settings.mcp_config_path).expanduser()
+        if settings.mcp_config_path.strip()
+        else None
     )
+    try:
+        configs = McpConfigStore(config_path).load()
+    except McpConfigError as exc:
+        logger.warning("MCP configuration could not be loaded: %s", exc)
+        return McpRuntime()
+
+    if not configs:
+        return McpRuntime()
+
+    discovery = McpDiscovery(
+        startup_timeout_seconds=settings.mcp_startup_timeout_seconds,
+        max_output_bytes=settings.mcp_max_output_bytes,
+        max_tools_per_server=settings.mcp_max_tools_per_server,
+    )
+    return await discovery.discover_and_register(configs, registry)
 
 
 __all__ = ["CliRuntime", "build_runtime", "register_builtin_tools"]

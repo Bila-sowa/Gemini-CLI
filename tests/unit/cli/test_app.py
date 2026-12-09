@@ -74,7 +74,16 @@ def test_help_lists_top_level_commands() -> None:
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    for command in ("chat", "run", "login", "logout", "auth", "config"):
+    for command in (
+        "chat",
+        "run",
+        "login",
+        "logout",
+        "auth",
+        "config",
+        "mcp",
+        "providers",
+    ):
         assert command in result.stdout
 
 

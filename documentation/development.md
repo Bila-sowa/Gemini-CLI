@@ -56,6 +56,24 @@ uv run python -m gemini_cli --help
 Both entry points print the current package version prefixed with `v` (see
 `__version__` in `src/gemini_cli/__init__.py`).
 
+## MCP servers
+
+MCP configuration is user-owned and lives in `~/.gemini-cli/mcp.toml` by
+default. Manage it without an API key:
+
+```bash
+uv run gemini-cli-py mcp list
+uv run gemini-cli-py mcp list --probe
+uv run gemini-cli-py mcp add filesystem --command npx \
+  --arg -y --arg @modelcontextprotocol/server-filesystem
+uv run gemini-cli-py mcp test filesystem
+uv run gemini-cli-py mcp remove filesystem
+```
+
+`GEMINI_MCP_CONFIG_PATH` selects a different file; project configuration cannot
+set it. See [MCP](./mcp.md) for the file format, transports, approval mapping,
+and security notes.
+
 ## Quality gates
 
 Run these checks before committing:
@@ -64,7 +82,8 @@ Run these checks before committing:
 uv run ruff check src/ tests/
 uv run ruff format --check src/ tests/
 uv run mypy
-uv run pytest
+uv run pytest --cov=gemini_cli --cov-report=term-missing --cov-fail-under=80
+uvx pip-audit --progress-spinner off
 ```
 
 ## Continuous integration
@@ -72,12 +91,27 @@ uv run pytest
 GitHub Actions runs the same checks in `.github/workflows/ci.yml` for every
 branch push (tag pushes are excluded) and for pull requests targeting `main`.
 The `quality` job runs once per supported Python version (3.11, 3.12, 3.13):
-it installs the locked dependency set, then runs Ruff lint, the formatting
-check, mypy, and pytest with coverage.
+it installs the locked dependency set, runs `pip-audit`, then Ruff lint, the
+formatting check, mypy, and pytest with coverage. Coverage below 80% fails the
+job.
 
 Reproduce a CI run locally with the commands from
-[Quality gates](#quality-gates). A failed lint, format, type, or test step
-blocks the workflow; coverage is reported but has no threshold yet.
+[Quality gates](#quality-gates). A failed audit, lint, format, type, or test
+step blocks the workflow.
+
+Tags matching `v*` trigger `.github/workflows/release.yml`, which builds the
+distributions and publishes them to PyPI through trusted publishing. The PyPI
+project and its trusted publisher must be configured before the first tag is
+pushed.
+
+## Test layers
+
+- `tests/unit/` is deterministic and requires no network access, credentials,
+  Docker, or MCP servers.
+- `tests/integration/test_agent_loop.py` and `test_mcp_agent.py` exercise the
+  complete agent loop with fake models and an in-process MCP transport.
+- `tests/e2e/` drives the CLI with deterministic fakes. Tests that need real
+  provider credentials are opt-in integration tests.
 
 ## Package import check
 
@@ -94,8 +128,8 @@ module is reported by name.
 ## Project layout
 
 The package is split into `cli`, `core`, `llm`, `tools`, `sandbox`, `auth`,
-`config`, and `telemetry`. `core` has no dependency on `cli` or `tui`; the
-import test enforces that boundary. See
+`config`, `mcp`, and `telemetry`. `core` has no dependency on `cli` or `tui`;
+the import test enforces that boundary. See
 [Architecture](./architecture.md) for the full layout and runtime flows.
 
 ## Logging
@@ -124,4 +158,5 @@ redacted before they reach console or file output. Details are in
 - [Architecture](./architecture.md) — package layout, runtime flows, and design
   decisions.
 - [Tools and sandbox](./tools.md) — tool contract and built-in tool behavior.
+- [MCP](./mcp.md) — server configuration, transports, commands, and security.
 - [Implementation plan](./plan.md) — historical phase plan.
