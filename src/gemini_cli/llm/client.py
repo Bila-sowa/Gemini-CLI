@@ -1,8 +1,9 @@
 """Async Gemini client: request mapping, streaming, retry, and fallback.
 
-The client is the only module in ``gemini_cli.llm`` that imports the provider
-SDK. Everything it accepts and returns uses the package's own domain types, so
-higher layers never depend on ``google.genai``.
+This module and :mod:`gemini_cli.llm.openai_client` are the only modules in
+``gemini_cli.llm`` that import a provider SDK. Everything the client accepts and
+returns uses the package's own domain types, so higher layers never depend on
+``google.genai``.
 """
 
 from __future__ import annotations
@@ -13,100 +14,61 @@ import re
 import time
 from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from google import genai
 from google.genai import types
 
 from gemini_cli.config import Settings
+from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
+from gemini_cli.llm.catalog import discovered_models
+from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
     ToolDefinition,
     UnknownModelError,
+    endpoint_model_id,
     get_fallback,
-    get_model,
+    register_endpoint_catalog,
+    resolve_model,
 )
 from gemini_cli.llm.retry import RetryPolicy, status_code, with_retry
+from gemini_cli.llm.types import (
+    CallStatus,
+    LLMError,
+    Message,
+    ModelResponse,
+    StreamEvent,
+    ToolCallRequest,
+    UsageInfo,
+    to_llm_error,
+)
 from gemini_cli.telemetry import ModelCallEvent, emit_model_call
 
 logger = logging.getLogger(__name__)
 
-MessageRole = Literal["user", "assistant", "tool"]
-StreamEventType = Literal["text_delta", "tool_call_delta", "usage", "done", "error"]
-CallStatus = Literal["success", "error", "timeout", "rate_limited"]
-
-MAX_ERROR_DETAIL_CHARS = 300
 _FALLBACK_STATUS_CODES = frozenset({404, 429, 500, 503})
 _PARTIAL_SEGMENT = re.compile(r"^([^\[\]]+)(?:\[(\d+)\])?$")
 
 
-@dataclass(frozen=True)
-class ToolCallRequest:
-    """A complete function call requested by the model."""
-
-    id: str
-    name: str
-    arguments: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class Message:
-    """Application-level conversation message.
-
-    ``name`` is required for ``role="tool"`` messages because Gemini needs the
-    function name to attach a response. ``tool_calls`` carries the calls of an
-    assistant turn so the history can be replayed to the model.
-    """
-
-    role: MessageRole
-    content: str
-    tool_call_id: str | None = None
-    name: str | None = None
-    tool_calls: tuple[ToolCallRequest, ...] = ()
-
-
-@dataclass(frozen=True)
-class UsageInfo:
-    """Token accounting reported by the model."""
-
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cached_tokens: int = 0
-    total_tokens: int = 0
-
-
-@dataclass(frozen=True)
-class ModelResponse:
-    """A single non-streaming model response."""
-
-    content: str | None
-    tool_calls: list[ToolCallRequest]
-    usage: UsageInfo
-    model: str
-    finish_reason: str
-
-
-@dataclass(frozen=True)
-class StreamEvent:
-    """One event of a streaming response."""
-
-    event_type: StreamEventType
-    data: Any = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-class LLMError(RuntimeError):
-    """Raised when a Gemini request fails irrecoverably."""
-
-    def __init__(self, message: str, *, status: int | None = None) -> None:
-        super().__init__(message)
-        self.status = status
-
-
 def _create_client(settings: Settings, api_key: str) -> genai.Client:
-    """Build the SDK client; isolated so tests can substitute a fake."""
-    http_options = types.HttpOptions(timeout=settings.request_timeout_ms)
+    """Build the SDK client; isolated so tests can substitute a fake.
+
+    ``base_url`` comes from validated settings, so the SDK talks to Google by
+    default and to a Gemini-compatible provider when the user overrides it.
+    """
+    http_options = types.HttpOptions(
+        timeout=settings.request_timeout_ms,
+        base_url=settings.base_url or None,
+    )
     return genai.Client(api_key=api_key, http_options=http_options)
+
+
+async def _model_entries(page: Any) -> list[object]:
+    """Collect raw catalogue entries from an SDK pager or a fixed page."""
+    if hasattr(page, "__aiter__"):
+        return [entry async for entry in page]
+    return list(getattr(page, "page", None) or [])
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -122,18 +84,7 @@ def _call_status(exc: BaseException) -> CallStatus:
 
 
 def _to_llm_error(exc: BaseException) -> LLMError:
-    if isinstance(exc, LLMError):
-        return exc
-
-    code = status_code(exc)
-    detail = str(exc).strip()
-    if len(detail) > MAX_ERROR_DETAIL_CHARS:
-        detail = f"{detail[: MAX_ERROR_DETAIL_CHARS - 3]}..."
-    prefix = (
-        f"Gemini request failed (status {code})" if code else "Gemini request failed"
-    )
-    message = f"{prefix}: {detail}" if detail else prefix
-    return LLMError(message, status=code)
+    return to_llm_error(exc, provider="Gemini")
 
 
 def _enum_value(value: object) -> str:
@@ -209,11 +160,16 @@ def _arguments_from_call(call: types.FunctionCall) -> dict[str, Any]:
     return arguments
 
 
-def _tool_call_from_call(call: types.FunctionCall, index: int) -> ToolCallRequest:
+def _tool_call_from_call(
+    call: types.FunctionCall,
+    index: int,
+    thought_signature: bytes | None = None,
+) -> ToolCallRequest:
     return ToolCallRequest(
         id=call.id or f"call_{index}",
         name=call.name or "",
         arguments=_arguments_from_call(call),
+        thought_signature=thought_signature,
     )
 
 
@@ -224,6 +180,7 @@ class _PendingCall:
     name: str
     call_id: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    thought_signature: bytes | None = None
 
 
 class ToolCallAccumulator:
@@ -231,14 +188,20 @@ class ToolCallAccumulator:
 
     Gemini can split one call across chunks. Only fully assembled calls are
     emitted, so a partial or malformed argument object never reaches tool
-    dispatch.
+    dispatch. A thought signature normally arrives with the first chunk; it is
+    kept until the call completes so the replay can reproduce it.
     """
 
     def __init__(self) -> None:
         self._pending: _PendingCall | None = None
         self._counter = 0
 
-    def feed(self, call: types.FunctionCall) -> ToolCallRequest | None:
+    def feed(
+        self,
+        call: types.FunctionCall,
+        *,
+        thought_signature: bytes | None = None,
+    ) -> ToolCallRequest | None:
         """Add a streamed function-call part; return a call when it is complete."""
         name = call.name or ""
         if self._pending is None or (name and self._pending.name != name):
@@ -246,7 +209,10 @@ class ToolCallAccumulator:
             self._pending = _PendingCall(
                 name=name,
                 call_id=call.id or f"call_{self._counter}",
+                thought_signature=thought_signature,
             )
+        elif thought_signature is not None:
+            self._pending.thought_signature = thought_signature
 
         self._pending.arguments.update(_arguments_from_call(call))
 
@@ -259,6 +225,7 @@ class ToolCallAccumulator:
             id=completed.call_id,
             name=completed.name,
             arguments=dict(completed.arguments),
+            thought_signature=completed.thought_signature,
         )
 
     def flush(self) -> ToolCallRequest | None:
@@ -271,6 +238,7 @@ class ToolCallAccumulator:
             id=completed.call_id,
             name=completed.name,
             arguments=dict(completed.arguments),
+            thought_signature=completed.thought_signature,
         )
 
 
@@ -291,12 +259,27 @@ def _usage_from(
     )
 
 
+def _append_content(contents: list[types.Content], content: types.Content) -> None:
+    """Append *content*, merging it into a directly preceding same-role turn.
+
+    Gemini requires user and model turns to alternate. Parallel tool results
+    arrive as consecutive ``role="tool"`` messages, so each one maps to a user
+    content; merging them keeps a single user turn in front of the next model
+    request.
+    """
+    if contents and contents[-1].role == content.role:
+        contents[-1].parts = [*(contents[-1].parts or []), *(content.parts or [])]
+        return
+    contents.append(content)
+
+
 def _contents_from(messages: Sequence[Message]) -> list[types.Content]:
     contents: list[types.Content] = []
     for message in messages:
         if message.role == "user":
-            contents.append(
-                types.Content(role="user", parts=[types.Part(text=message.content)])
+            _append_content(
+                contents,
+                types.Content(role="user", parts=[types.Part(text=message.content)]),
             )
         elif message.role == "assistant":
             parts: list[types.Part] = []
@@ -308,18 +291,20 @@ def _contents_from(messages: Sequence[Message]) -> list[types.Content]:
                         id=call.id,
                         name=call.name,
                         args=dict(call.arguments),
-                    )
+                    ),
+                    thought_signature=call.thought_signature,
                 )
                 for call in message.tool_calls
             )
             if not parts:
                 parts.append(types.Part(text=""))
-            contents.append(types.Content(role="model", parts=parts))
+            _append_content(contents, types.Content(role="model", parts=parts))
         else:
             if not message.name:
                 msg = "Tool messages require the tool 'name'."
                 raise ValueError(msg)
-            contents.append(
+            _append_content(
+                contents,
                 types.Content(
                     role="user",
                     parts=[
@@ -331,7 +316,7 @@ def _contents_from(messages: Sequence[Message]) -> list[types.Content]:
                             )
                         )
                     ],
-                )
+                ),
             )
     return contents
 
@@ -362,7 +347,13 @@ def _response_from(
         if candidate.content and candidate.content.parts:
             for index, part in enumerate(candidate.content.parts):
                 if part.function_call is not None:
-                    tool_calls.append(_tool_call_from_call(part.function_call, index))
+                    tool_calls.append(
+                        _tool_call_from_call(
+                            part.function_call,
+                            index,
+                            part.thought_signature,
+                        )
+                    )
                 elif part.text and not part.thought:
                     text_parts.append(part.text)
         if candidate.finish_reason is not None:
@@ -405,10 +396,54 @@ class GeminiClient:
             self._client.close()
             self._client = None
 
+    async def aclose(self) -> None:
+        """Release the SDK client from async callers."""
+        self.close()
+
     def _sdk_client(self) -> genai.Client:
         if self._client is None:
             self._client = _create_client(self._settings, self._api_key)
         return self._client
+
+    async def verify(self) -> None:
+        """Check that the configured credentials can reach the API.
+
+        Lists a single model instead of generating content, so verification is
+        cheap and does not consume output tokens.
+
+        Raises:
+            LLMError: if the request fails.
+        """
+        try:
+            async with asyncio.timeout(self._timeout_seconds()):
+                await self._sdk_client().aio.models.list(
+                    config=cast("Any", {"page_size": 1}),
+                )
+        except Exception as exc:
+            raise _to_llm_error(exc) from exc
+
+    async def list_available_models(self) -> list[str]:
+        """Discover the Gemini/Gemma models the configured endpoint offers.
+
+        The catalogue is filtered to tool-capable chat entries, and built-in
+        models gain provider metadata. Additional Gemini/Gemma models are
+        registered with the catalogue's metadata or conservative defaults.
+
+        Raises:
+            LLMError: if the endpoint cannot be queried.
+        """
+        entries: list[object] = []
+        try:
+            async with asyncio.timeout(self._timeout_seconds()):
+                page = await self._sdk_client().aio.models.list(
+                    config=cast("Any", {"page_size": 1000}),
+                )
+                entries = await _model_entries(page)
+                discovered = discovered_models(entries)
+        except Exception as exc:
+            raise _to_llm_error(exc) from exc
+
+        return register_endpoint_catalog(discovered, scanned=len(entries))
 
     def _retry_policy(self) -> RetryPolicy:
         return RetryPolicy(max_attempts=max(1, self._settings.retry_attempts))
@@ -416,15 +451,36 @@ class GeminiClient:
     def _timeout_seconds(self) -> float:
         return max(0.001, self._settings.request_timeout_ms / 1000)
 
+    def _thinking_config(self, model: ModelInfo) -> types.ThinkingConfig | None:
+        """Build thinking settings only when the model supports them."""
+        level = self._settings.thinking_level.strip().lower()
+        if level == AUTO_THINKING_LEVEL or level not in model.thinking_levels:
+            return None
+        return types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel(level.upper()),
+        )
+
+    def _role_profile(self, model: ModelInfo) -> GenerationProfile:
+        """Return role weights only for models that still honor sampling."""
+        if not model.supports_sampling_params:
+            return GenerationProfile()
+        return get_generation_profile(self._settings.role)
+
     def _build_config(
         self,
+        model: ModelInfo,
         system_instruction: str | None,
         tools: Sequence[ToolDefinition] | None,
     ) -> types.GenerateContentConfig:
+        profile = self._role_profile(model)
         return types.GenerateContentConfig(
             system_instruction=system_instruction or None,
             max_output_tokens=self._settings.max_output_tokens,
             tools=cast("Any", _tools_from(tools)) if tools else None,
+            thinking_config=self._thinking_config(model),
+            temperature=profile.temperature,
+            top_p=profile.top_p,
+            top_k=profile.top_k,
         )
 
     async def _call_generate(
@@ -473,24 +529,29 @@ class GeminiClient:
         the registry is tried exactly once.
 
         Raises:
-            UnknownModelError: if the configured model is not registered.
+            UnknownModelError: if the configured model name is empty or malformed.
             LLMError: if every attempt fails.
         """
         contents = _contents_from(messages)
-        config = self._build_config(system_instruction, tools)
         policy = self._retry_policy()
-        current = get_model(self._settings.model)
+        current = resolve_model(self._settings.model)
 
         while True:
+            config = self._build_config(current, system_instruction, tools)
             attempts = 0
             started = time.perf_counter()
 
             async def attempt(
-                model_name: str = current.name,
+                model_name: str = endpoint_model_id(current.name),
+                request_config: types.GenerateContentConfig = config,
             ) -> types.GenerateContentResponse:
                 nonlocal attempts
                 attempts += 1
-                return await self._call_generate(model_name, contents, config)
+                return await self._call_generate(
+                    model_name,
+                    contents,
+                    request_config,
+                )
 
             try:
                 response = await with_retry(attempt, policy)
@@ -530,6 +591,8 @@ class GeminiClient:
             return None
         if status_code(exc) not in _FALLBACK_STATUS_CODES:
             return None
+        if current.fallback is None:
+            return None
         return get_fallback(current.name)
 
     async def generate_stream(
@@ -545,11 +608,12 @@ class GeminiClient:
         it would duplicate text already shown to the user.
 
         Raises:
-            UnknownModelError: if the configured model is not registered.
+            UnknownModelError: if the configured model name is empty or malformed.
         """
-        model_name = get_model(self._settings.model).name
+        current = resolve_model(self._settings.model)
+        model_name = current.name
         contents = _contents_from(messages)
-        config = self._build_config(system_instruction, tools)
+        config = self._build_config(current, system_instruction, tools)
         accumulator = ToolCallAccumulator()
         usage = UsageInfo()
         status: CallStatus = "success"
@@ -557,7 +621,7 @@ class GeminiClient:
 
         try:
             stream = await self._sdk_client().aio.models.generate_content_stream(
-                model=model_name,
+                model=endpoint_model_id(model_name),
                 contents=contents,
                 config=config,
             )
@@ -571,6 +635,9 @@ class GeminiClient:
             remaining = accumulator.flush()
             if remaining is not None:
                 yield StreamEvent("tool_call_delta", data=remaining)
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
         except Exception as exc:
             status = _call_status(exc)
             yield StreamEvent(
@@ -601,7 +668,10 @@ class GeminiClient:
             if candidate.content and candidate.content.parts:
                 for part in candidate.content.parts:
                     if part.function_call is not None:
-                        completed = accumulator.feed(part.function_call)
+                        completed = accumulator.feed(
+                            part.function_call,
+                            thought_signature=part.thought_signature,
+                        )
                         if completed is not None:
                             yield StreamEvent("tool_call_delta", data=completed)
                     elif part.text:

@@ -77,7 +77,7 @@ It scans for a fixed set of well-known manifest files (`package.json`,
 `CMakeLists.txt`, `VERSION`, `version.txt`, `setup.py`, `setup.cfg`,
 `__init__.py`/`_version.py`/`version.py`), and for each one reports the
 version string it found. It deliberately narrows its search to the section
-of the file where a project declares *its own* version — e.g. it reads
+of the file where a project declares _its own_ version — e.g. it reads
 `[package]` in `Cargo.toml` but ignores the versions pinned under
 `[dependencies]`, and it strips `<parent>` out of `pom.xml` before looking
 for `<version>` so it doesn't grab the parent POM's version by mistake.
@@ -97,7 +97,7 @@ ordinary semver rules (bumping a more significant part resets everything
 below it):
 
 | Current | Bump  | New   |
-|---------|-------|-------|
+| ------- | ----- | ----- |
 | 2.2.1   | patch | 2.2.2 |
 | 2.2.1   | minor | 2.3.0 |
 | 2.2.1   | major | 3.0.0 |
@@ -117,13 +117,13 @@ title), then a blank line, then the changelog block, then the version line.
 The changelog uses one line per file, in this exact dash-prefixed format:
 
 ```
--added: src/js/auth.js
--changed: src/js/index.js
--changed: index.html
--removed: src/js/legacy-login.js
+- added: src/js/auth.js
+- changed: src/js/index.js
+- changed: index.html
+- removed: src/js/legacy-login.js
 ```
 
-Use `-added:` / `-changed:` / `-removed:` / `-renamed: old -> new` matching
+Use `- added:` / `- changed:` / `- removed:` / `- renamed: old -> new` matching
 each file's actual status from Step 1.
 
 **Full example:**

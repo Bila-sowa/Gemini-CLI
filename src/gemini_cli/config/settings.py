@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import (
@@ -16,20 +17,22 @@ from pydantic_settings import (
 
 from gemini_cli.config.defaults import (
     AVAILABLE_ROLES,
+    AVAILABLE_THEMES,
+    AVAILABLE_THINKING_LEVELS,
     DEFAULT_MAX_AGENT_ITERATIONS,
     DEFAULT_MAX_FILE_SIZE_BYTES,
     DEFAULT_MAX_HISTORY_TURNS,
     DEFAULT_MAX_INPUT_CHARS,
     DEFAULT_MAX_OUTPUT_TOKENS,
     DEFAULT_MODEL,
-    DEFAULT_QUOTA_5H_TOKEN_LIMIT,
-    DEFAULT_QUOTA_WEEKLY_TOKEN_LIMIT,
     DEFAULT_REQUEST_TIMEOUT_MS,
     DEFAULT_RETRY_ATTEMPTS,
     DEFAULT_ROLE,
     DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     DEFAULT_SHELL_TIMEOUT_SECONDS,
     DEFAULT_TELEMETRY_ENABLED,
+    DEFAULT_THEME_NAME,
+    DEFAULT_THINKING_LEVEL,
     GLOBAL_CONFIG_DIR_NAME,
     GLOBAL_CONFIG_FILE_NAME,
     PROJECT_CONFIG_FILE_NAME,
@@ -40,7 +43,9 @@ logger = logging.getLogger(__name__)
 # Project configuration files are untrusted input: they live in a checkout that
 # may come from anywhere. They may tune behavior, but must not widen filesystem
 # access or inject credentials.
-PROJECT_CONFIG_BLOCKED_FIELDS: frozenset[str] = frozenset({"api_key", "allowed_roots"})
+PROJECT_CONFIG_BLOCKED_FIELDS: frozenset[str] = frozenset(
+    {"api_key", "allowed_roots", "base_url"}
+)
 
 
 def project_config_path() -> Path:
@@ -82,9 +87,9 @@ class Settings(BaseSettings):
     6. Global ``~/.gemini-cli/config.toml``.
     7. Built-in defaults from :mod:`gemini_cli.config.defaults`.
 
-    The project-level file may not set ``api_key`` or ``allowed_roots``;
-    see :data:`PROJECT_CONFIG_BLOCKED_FIELDS`. TOML files use field names,
-    for example ``model = "gemini-2.5-pro"``.
+    The project-level file may not set ``api_key``, ``base_url``, or
+    ``allowed_roots``; see :data:`PROJECT_CONFIG_BLOCKED_FIELDS`. TOML files
+    use field names, for example ``model = "gemini-3.8-flash"``.
     """
 
     model_config = SettingsConfigDict(
@@ -98,6 +103,13 @@ class Settings(BaseSettings):
 
     # --- API ---
     api_key: str = Field(default="", repr=False, description="Gemini API key.")
+    base_url: str = Field(
+        default="",
+        description=(
+            "Optional Gemini-compatible API endpoint override. Empty means the "
+            "provider is detected from the API key."
+        ),
+    )
     model: str = Field(default=DEFAULT_MODEL)
     request_timeout_ms: int = Field(default=DEFAULT_REQUEST_TIMEOUT_MS, gt=0)
     retry_attempts: int = Field(default=DEFAULT_RETRY_ATTEMPTS, ge=0, le=10)
@@ -107,13 +119,6 @@ class Settings(BaseSettings):
     max_input_chars: int = Field(default=DEFAULT_MAX_INPUT_CHARS, ge=100)
     max_agent_iterations: int = Field(default=DEFAULT_MAX_AGENT_ITERATIONS, ge=1)
     max_output_tokens: int = Field(default=DEFAULT_MAX_OUTPUT_TOKENS, ge=1)
-
-    # --- Quota ---
-    quota_5h_token_limit: int = Field(default=DEFAULT_QUOTA_5H_TOKEN_LIMIT, gt=0)
-    quota_weekly_token_limit: int = Field(
-        default=DEFAULT_QUOTA_WEEKLY_TOKEN_LIMIT,
-        gt=0,
-    )
 
     # --- Filesystem ---
     allowed_roots: list[Path] = Field(default_factory=list)
@@ -126,8 +131,47 @@ class Settings(BaseSettings):
     # --- Role ---
     role: str = Field(default=DEFAULT_ROLE)
 
+    # --- Thinking ---
+    thinking_level: str = Field(default=DEFAULT_THINKING_LEVEL)
+
+    # --- Terminal theme ---
+    theme: str = Field(default=DEFAULT_THEME_NAME)
+
     # --- Telemetry ---
     telemetry_enabled: bool = Field(default=DEFAULT_TELEMETRY_ENABLED)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        """Normalize an optional API base URL and reject unusable values.
+
+        An empty value means "detect the provider from the API key". A
+        non-empty override must be an absolute HTTP(S) URL without embedded
+        credentials, query, or fragment, so the SDK can append provider paths
+        safely.
+        """
+        normalized = value.strip()
+        if not normalized:
+            return ""
+
+        parts = urlsplit(normalized)
+        if parts.scheme not in {"http", "https"}:
+            msg = (
+                f"GEMINI_BASE_URL must start with http:// or https://, "
+                f"got '{normalized}'."
+            )
+            raise ValueError(msg)
+        if not parts.hostname:
+            msg = f"GEMINI_BASE_URL has no host: '{normalized}'."
+            raise ValueError(msg)
+        if parts.username or parts.password:
+            msg = "GEMINI_BASE_URL must not contain embedded credentials."
+            raise ValueError(msg)
+        if parts.query or parts.fragment:
+            msg = "GEMINI_BASE_URL must not contain a query string or fragment."
+            raise ValueError(msg)
+
+        return normalized.rstrip("/")
 
     @field_validator("role")
     @classmethod
@@ -137,6 +181,32 @@ class Settings(BaseSettings):
         if normalized not in AVAILABLE_ROLES:
             msg = (
                 f"Unknown role '{normalized}'. Available: {', '.join(AVAILABLE_ROLES)}"
+            )
+            raise ValueError(msg)
+        return normalized
+
+    @field_validator("thinking_level")
+    @classmethod
+    def validate_thinking_level(cls, value: str) -> str:
+        """Normalize the thinking level and reject unknown values."""
+        normalized = value.strip().lower()
+        if normalized not in AVAILABLE_THINKING_LEVELS:
+            msg = (
+                f"Unknown thinking level '{normalized}'. "
+                f"Available: {', '.join(AVAILABLE_THINKING_LEVELS)}"
+            )
+            raise ValueError(msg)
+        return normalized
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, value: str) -> str:
+        """Normalize the theme name and reject unknown values."""
+        normalized = value.strip().lower()
+        if normalized not in AVAILABLE_THEMES:
+            msg = (
+                f"Unknown theme '{normalized}'. "
+                f"Available: {', '.join(AVAILABLE_THEMES)}"
             )
             raise ValueError(msg)
         return normalized

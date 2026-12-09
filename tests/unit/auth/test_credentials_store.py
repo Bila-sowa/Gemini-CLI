@@ -15,11 +15,14 @@ from keyring.errors import (
 from gemini_cli.auth import CredentialStoreError, credentials_store
 from gemini_cli.auth.credentials_store import (
     API_KEY_USERNAME,
+    PROVIDER_USERNAME,
     SERVICE_NAME,
     delete_api_key,
     has_stored_credentials,
     load_api_key,
+    load_provider_id,
     store_api_key,
+    store_provider,
 )
 
 
@@ -155,3 +158,46 @@ def test_delete_error_becomes_credential_store_error(
 def test_keyring_identifiers() -> None:
     assert SERVICE_NAME == "gemini-cli"
     assert API_KEY_USERNAME == "api-key"
+
+
+def test_provider_round_trip(
+    fake_keyring: dict[tuple[str, str], str],
+) -> None:
+    store_provider("openrouter")
+
+    assert load_provider_id() == "openrouter"
+    assert fake_keyring[(SERVICE_NAME, PROVIDER_USERNAME)] == "openrouter"
+
+
+def test_provider_is_missing_by_default(
+    fake_keyring: dict[tuple[str, str], str],
+) -> None:
+    assert load_provider_id() is None
+
+
+def test_delete_removes_key_and_provider(
+    fake_keyring: dict[tuple[str, str], str],
+) -> None:
+    store_api_key("secret-key")
+    store_provider("google")
+
+    delete_api_key()
+
+    assert load_api_key() is None
+    assert load_provider_id() is None
+
+
+def test_store_provider_error_becomes_credential_store_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_set_password(service_name: str, username: str, password: str) -> None:
+        raise PasswordSetError("backend is locked")
+
+    monkeypatch.setattr(credentials_store.keyring, "set_password", failing_set_password)
+
+    with pytest.raises(CredentialStoreError):
+        store_provider("google")
+
+
+def test_provider_username_is_not_the_key_slot() -> None:
+    assert PROVIDER_USERNAME != API_KEY_USERNAME
