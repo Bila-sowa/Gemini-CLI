@@ -2217,7 +2217,7 @@ to the existing `RiskLevel` policy.
 | Documentation        | `documentation/tools.md` documents built-in tools; `documentation/mcp.md` documents MCP servers, transports, commands, approval, and security.          |
 | `py.typed` marker    | Add `src/gemini_cli/py.typed` for PEP 561 compliance.                                                                                                  |
 | Package metadata     | Verify `pyproject.toml` classifiers, URLs, and author metadata.                                                                                        |
-| Release workflow     | `.github/workflows/release.yml` — build and publish to PyPI on tag push.                                                                               |
+| Release workflow     | `.github/workflows/release.yml` — build and publish to PyPI when `main` receives a new project version.                                                 |
 
 ### 11.6 Tests — `tests/unit/mcp/`
 

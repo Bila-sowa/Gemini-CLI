@@ -99,10 +99,11 @@ Reproduce a CI run locally with the commands from
 [Quality gates](#quality-gates). A failed audit, lint, format, type, or test
 step blocks the workflow.
 
-Tags matching `v*` trigger `.github/workflows/release.yml`, which builds the
-distributions and publishes them to PyPI through trusted publishing. The PyPI
-project and its trusted publisher must be configured before the first tag is
-pushed.
+Merging into `main` triggers `.github/workflows/release.yml`, which reads the
+version from `pyproject.toml`, checks whether that version already exists on
+PyPI, and publishes it through trusted publishing only when it is new. Bump the
+version before merging a release change. The PyPI project and its trusted
+publisher must be configured before the first publication.
 
 ## Test layers
 

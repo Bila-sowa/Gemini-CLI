@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
@@ -25,9 +25,38 @@ jobs:
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           python-version: "3.12"
+      - name: Read project version
+        id: version
+        run: |
+          version="$(grep -m1 '^version = ' pyproject.toml | cut -d '"' -f2)"
+          if [ -z "$version" ]; then
+            echo "Could not read version from pyproject.toml" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Project version: $version"
+      - name: Check PyPI for an existing release
+        id: published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          status="$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://pypi.org/pypi/gemini-cli-py/${VERSION}/json")"
+          if [ "$status" = "200" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Version ${VERSION} is already published; skipping."
+          elif [ "$status" = "404" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Version ${VERSION} is not published yet."
+          else
+            echo "Unexpected PyPI response for ${VERSION}: HTTP ${status}" >&2
+            exit 1
+          fi
       - name: Build distributions
+        if: steps.published.outputs.exists == 'false'
         run: uv build
       - name: Publish to PyPI
+        if: steps.published.outputs.exists == 'false'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
