@@ -18,6 +18,7 @@ from gemini_cli.mcp import (
     McpServerConfig,
     McpToolDefinition,
     TransportType,
+    parse_transport,
 )
 from gemini_cli.mcp.adapter import sanitize_text
 from gemini_cli.tools.base import RiskLevel
@@ -130,7 +131,7 @@ def add_server(
         "stdio",
         "--transport",
         "-t",
-        help="Transport: stdio or sse.",
+        help="Transport: stdio, sse, or streamable-http (alias: http).",
     ),
     command: str | None = typer.Option(
         None,
@@ -148,7 +149,7 @@ def add_server(
     url: str | None = typer.Option(
         None,
         "--url",
-        help="SSE endpoint URL.",
+        help="Remote MCP endpoint URL (SSE or Streamable HTTP).",
     ),
     env: Annotated[
         list[str] | None,
@@ -161,7 +162,7 @@ def add_server(
         list[str] | None,
         typer.Option(
             "--header",
-            help="HTTP header for an SSE server (KEY=VALUE).",
+            help="HTTP header for a remote server (KEY=VALUE).",
         ),
     ] = None,
     disabled: bool = typer.Option(
@@ -182,7 +183,7 @@ def add_server(
 ) -> None:
     """Add an MCP server configuration."""
     try:
-        transport_type = TransportType(transport.strip().lower())
+        transport_type = parse_transport(transport)
     except ValueError as exc:
         allowed = ", ".join(item.value for item in TransportType)
         _print_error(f"unknown transport '{transport}'. Available: {allowed}")

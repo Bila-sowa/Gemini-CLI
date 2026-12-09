@@ -18,6 +18,7 @@ from gemini_cli.mcp.server_config import (
     McpToolDefinition,
     TransportType,
     default_mcp_config_path,
+    parse_transport,
 )
 
 __all__ = [
@@ -34,5 +35,6 @@ __all__ = [
     "McpToolDefinition",
     "TransportType",
     "default_mcp_config_path",
+    "parse_transport",
     "sanitize_tool_name",
 ]

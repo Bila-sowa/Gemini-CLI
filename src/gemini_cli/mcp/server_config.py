@@ -49,6 +49,24 @@ class TransportType(StrEnum):
 
     STDIO = "stdio"
     SSE = "sse"
+    STREAMABLE_HTTP = "streamable-http"
+
+
+_TRANSPORT_ALIASES = {
+    "http": TransportType.STREAMABLE_HTTP,
+    "streamable-http": TransportType.STREAMABLE_HTTP,
+    "streamable_http": TransportType.STREAMABLE_HTTP,
+    "streamablehttp": TransportType.STREAMABLE_HTTP,
+}
+
+
+def parse_transport(value: str) -> TransportType:
+    """Parse a transport name, accepting common Streamable HTTP aliases."""
+    normalized = value.strip().lower()
+    alias = _TRANSPORT_ALIASES.get(normalized)
+    if alias is not None:
+        return alias
+    return TransportType(normalized)
 
 
 @dataclass(frozen=True)
@@ -98,7 +116,7 @@ class McpServerConfig(BaseModel):
     )
     url: str | None = Field(
         default=None,
-        description="SSE endpoint URL. HTTP(S) only.",
+        description="Remote MCP endpoint URL. HTTP(S) only.",
     )
     env: dict[str, str] = Field(
         default_factory=dict,
@@ -106,7 +124,7 @@ class McpServerConfig(BaseModel):
     )
     headers: dict[str, str] = Field(
         default_factory=dict,
-        description="Extra HTTP headers for an SSE server.",
+        description="Extra HTTP headers for a remote transport.",
     )
     enabled: bool = Field(default=True)
     timeout_seconds: float = Field(default=30.0, gt=0, le=600)
@@ -114,6 +132,13 @@ class McpServerConfig(BaseModel):
         default=None,
         description="Optional approval override for every tool on this server.",
     )
+
+    @field_validator("transport", mode="before")
+    @classmethod
+    def normalize_transport(cls, value: object) -> object:
+        if isinstance(value, str):
+            return parse_transport(value)
+        return value
 
     @field_validator("name")
     @classmethod
@@ -158,24 +183,24 @@ class McpServerConfig(BaseModel):
             return None
         normalized = value.strip()
         if not normalized:
-            msg = "An SSE server URL must not be empty."
+            msg = "A remote MCP server URL must not be empty."
             raise ValueError(msg)
         if _contains_control_characters(normalized):
-            msg = "MCP SSE URLs must not contain control characters."
+            msg = "MCP remote URLs must not contain control characters."
             raise ValueError(msg)
 
         parts = urlsplit(normalized)
         if parts.scheme not in {"http", "https"}:
-            msg = "MCP SSE URLs must start with http:// or https://."
+            msg = "MCP remote URLs must start with http:// or https://."
             raise ValueError(msg)
         if not parts.hostname:
-            msg = "MCP SSE URLs must include a host."
+            msg = "MCP remote URLs must include a host."
             raise ValueError(msg)
         if parts.username or parts.password:
-            msg = "MCP SSE URLs must not contain embedded credentials."
+            msg = "MCP remote URLs must not contain embedded credentials."
             raise ValueError(msg)
         if parts.fragment:
-            msg = "MCP SSE URLs must not contain a fragment."
+            msg = "MCP remote URLs must not contain a fragment."
             raise ValueError(msg)
         return normalized
 
@@ -219,19 +244,25 @@ class McpServerConfig(BaseModel):
             if self.headers:
                 msg = "A stdio server must not define HTTP headers."
                 raise ValueError(msg)
-        else:
-            if self.url is None:
-                msg = "An SSE server requires a URL."
-                raise ValueError(msg)
-            if self.command is not None:
-                msg = "An SSE server must not define a command."
-                raise ValueError(msg)
-            if self.args:
-                msg = "An SSE server must not define command arguments."
-                raise ValueError(msg)
-            if self.env:
-                msg = "An SSE server must not define stdio environment variables."
-                raise ValueError(msg)
+            return self
+
+        label = (
+            "Streamable HTTP"
+            if self.transport is TransportType.STREAMABLE_HTTP
+            else "SSE"
+        )
+        if self.url is None:
+            msg = f"A {label} server requires a URL."
+            raise ValueError(msg)
+        if self.command is not None:
+            msg = f"A {label} server must not define a command."
+            raise ValueError(msg)
+        if self.args:
+            msg = f"A {label} server must not define command arguments."
+            raise ValueError(msg)
+        if self.env:
+            msg = f"A {label} server must not define stdio environment variables."
+            raise ValueError(msg)
         return self
 
     def tool_risk(self, definition: McpToolDefinition) -> RiskLevel:
@@ -449,4 +480,5 @@ __all__ = [
     "McpToolDefinition",
     "TransportType",
     "default_mcp_config_path",
+    "parse_transport",
 ]

@@ -110,6 +110,8 @@ pushed.
   Docker, or MCP servers.
 - `tests/integration/test_agent_loop.py` and `test_mcp_agent.py` exercise the
   complete agent loop with fake models and an in-process MCP transport.
+- `tests/integration/test_mcp_stdio.py` and `test_mcp_streamable_http.py`
+  exercise real local MCP server processes and HTTP sessions.
 - `tests/e2e/` drives the CLI with deterministic fakes. Tests that need real
   provider credentials are opt-in integration tests.
 

@@ -94,6 +94,35 @@ def test_mcp_add_sse_with_header(_isolate_mcp_config: Path) -> None:
     assert "secret" not in result.stdout
 
 
+def test_mcp_add_streamable_http_alias(_isolate_mcp_config: Path) -> None:
+    result = runner.invoke(
+        app,
+        [
+            "mcp",
+            "add",
+            "github",
+            "--transport",
+            "http",
+            "--url",
+            "https://api.githubcopilot.com/mcp/?token=secret",
+            "--header",
+            "Authorization=Bearer secret",
+        ],
+    )
+
+    assert result.exit_code == 0, result.stderr
+    document = tomllib.loads(_isolate_mcp_config.read_text(encoding="utf-8"))
+    server = document["servers"][0]
+    assert server["transport"] == "streamable-http"
+    assert server["url"] == "https://api.githubcopilot.com/mcp/?token=secret"
+    assert "secret" not in result.stdout
+
+    listed = runner.invoke(app, ["mcp", "list"])
+    assert listed.exit_code == 0
+    assert "streamable-http" in listed.stdout
+    assert "token=secret" not in listed.stdout
+
+
 def test_mcp_add_rejects_unknown_transport() -> None:
     result = runner.invoke(
         app,

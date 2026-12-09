@@ -1,6 +1,6 @@
 [project]
 name = "gemini-cli-py"
-version = "0.57.0"
+version = "0.58.0"
 description = "A Gemini-first command-line agent for everyday work."
 readme = "README.md"
 license = "Apache-2.0"
@@ -38,6 +38,7 @@ dev = [
     "pytest-cov>=6.0",
     "ruff>=0.8",
     "mypy>=1.13",
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]

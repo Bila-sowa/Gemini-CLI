@@ -2125,6 +2125,7 @@ from pydantic import BaseModel, field_validator
 class TransportType(str, Enum):
     STDIO = "stdio"
     SSE = "sse"
+    STREAMABLE_HTTP = "streamable-http"
 
 
 class McpServerConfig(BaseModel):
@@ -2133,7 +2134,7 @@ class McpServerConfig(BaseModel):
     transport: TransportType
     command: str | None = None       # For stdio transport.
     args: list[str] = []             # For stdio transport.
-    url: str | None = None           # For SSE transport.
+    url: str | None = None           # For SSE or Streamable HTTP transport.
     env: dict[str, str] = {}
     enabled: bool = True
 
@@ -2163,9 +2164,10 @@ class McpClient:
     async def call_tool(self, name: str, arguments: dict) -> ToolResult: ...
 ```
 
-The implementation uses the official `mcp` Python SDK (`mcp>=2.3`) over stdio
-and SSE, with bounded startup and call timeouts, paginated tool discovery, and
-safe mapping of text, image, audio, resource-link, and embedded-resource blocks.
+The implementation uses the official `mcp` Python SDK (`mcp>=2.3`) over stdio,
+SSE, and Streamable HTTP (with `http` accepted as a transport alias), with
+bounded startup and call timeouts, paginated tool discovery, and safe mapping of
+text, image, audio, resource-link, and embedded-resource blocks.
 
 Server declarations are stored in the user-owned `~/.gemini-cli/mcp.toml` by
 default. Project configuration cannot define MCP servers, because a stdio
@@ -2226,13 +2228,15 @@ to the existing `RiskLevel` policy.
 | `test_adapter.py`       | Schema-to-Pydantic conversion, original schema export, risk mapping, name sanitization.            |
 | `test_discovery.py`     | Tools are registered, naming conflicts are resolved with prefix, disabled servers are skipped.      |
 
-Integration coverage also includes `tests/integration/test_mcp_agent.py` (agent loop
-over an in-process MCP transport), `tests/integration/test_mcp_stdio.py` (real
-stdio process lifecycle), and `tests/e2e/test_run_with_mcp.py` (one-shot CLI run).
+Integration coverage also includes `tests/integration/test_mcp_agent.py` (agent
+loop over an in-process MCP transport), `tests/integration/test_mcp_stdio.py`
+(real stdio process lifecycle), `tests/integration/test_mcp_streamable_http.py`
+(real local Streamable HTTP session), and `tests/e2e/test_run_with_mcp.py`
+(one-shot CLI run).
 
 ### 11.7 Acceptance criteria
 
-- [x] MCP server configuration validates correctly for both transports.
+- [x] MCP server configuration validates correctly for all supported transports.
 - [x] MCP tools appear in `ToolRegistry` alongside built-in tools.
 - [x] MCP tools go through the same approval flow as built-in tools.
 - [x] Naming conflicts are resolved without silent overwrites.

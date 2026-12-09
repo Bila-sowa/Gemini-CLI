@@ -13,6 +13,7 @@ from gemini_cli.mcp.server_config import (
     McpConfigStore,
     McpServerConfig,
     TransportType,
+    parse_transport,
 )
 from gemini_cli.tools.base import RiskLevel
 
@@ -44,6 +45,53 @@ def test_sse_configuration_is_valid() -> None:
 
     assert config.url == "http://localhost:3000/sse"
     assert config.headers["Authorization"].startswith("Bearer")
+
+
+def test_streamable_http_configuration_is_valid() -> None:
+    config = McpServerConfig(
+        name="github",
+        transport=TransportType.STREAMABLE_HTTP,
+        url="https://api.githubcopilot.com/mcp/",
+        headers={"Authorization": "Bearer github_pat_token"},
+    )
+
+    assert config.transport is TransportType.STREAMABLE_HTTP
+    assert config.url == "https://api.githubcopilot.com/mcp/"
+
+
+def test_http_transport_alias_is_accepted() -> None:
+    config = McpServerConfig(
+        name="github",
+        transport="http",  # type: ignore[arg-type]
+        url="https://api.githubcopilot.com/mcp/",
+    )
+
+    assert config.transport is TransportType.STREAMABLE_HTTP
+
+
+def test_parse_transport_accepts_aliases() -> None:
+    assert parse_transport("http") is TransportType.STREAMABLE_HTTP
+    assert parse_transport("streamable_http") is TransportType.STREAMABLE_HTTP
+    assert parse_transport("STREAMABLE-HTTP") is TransportType.STREAMABLE_HTTP
+    assert parse_transport("sse") is TransportType.SSE
+
+
+def test_streamable_http_requires_a_url() -> None:
+    with pytest.raises(ValidationError, match="requires a URL"):
+        McpServerConfig(
+            name="github",
+            transport=TransportType.STREAMABLE_HTTP,
+        )
+
+
+def test_streamable_http_rejects_stdio_fields() -> None:
+    with pytest.raises(ValidationError, match="must not define a command"):
+        McpServerConfig(
+            name="github",
+            transport=TransportType.STREAMABLE_HTTP,
+            url="https://api.githubcopilot.com/mcp/",
+            command="server",
+        )
 
 
 def test_stdio_requires_a_command() -> None:
@@ -120,8 +168,8 @@ def test_invalid_server_names_are_rejected(name: str) -> None:
         "https://example.com/sse#fragment",
     ],
 )
-def test_invalid_sse_urls_are_rejected(url: str) -> None:
-    with pytest.raises(ValidationError, match="MCP SSE URLs"):
+def test_invalid_remote_urls_are_rejected(url: str) -> None:
+    with pytest.raises(ValidationError, match="MCP remote URLs"):
         McpServerConfig(
             name="remote",
             transport=TransportType.SSE,

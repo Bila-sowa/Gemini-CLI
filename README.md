@@ -164,8 +164,9 @@ gemini-cli-py chat
   accounting.
 - **Safe, extensible tools.** Validated filesystem, shell, web, and code-search
   tools with fail-closed approvals and a subprocess or Docker sandbox.
-- **MCP interoperability.** Tools from configured stdio and SSE servers join the
-  same registry, validation, approval, timeout, and result pipeline.
+- **MCP interoperability.** Tools from configured stdio, SSE, and Streamable
+  HTTP servers join the same registry, validation, approval, timeout, and result
+  pipeline.
 - **Project-aware.** Typed settings, `GEMINI.md`/`AGENTS.md` context, assistant
   roles, slash commands, and persisted model/theme choices.
 
@@ -223,7 +224,7 @@ experience. Visuals and commands may change as implementation progresses.
 | Terminal UI             | Textual                                 |
 | Validation and settings | Pydantic and Pydantic Settings          |
 | Prompt templates        | Jinja                                   |
-| Tool interoperability   | MCP over stdio and SSE                  |
+| Tool interoperability   | MCP over stdio, SSE, and Streamable HTTP |
 | Isolation               | Docker or a resource-limited subprocess |
 | Credential storage      | Operating system keyring                |
 | Packaging               | `pyproject.toml` and `uv`               |

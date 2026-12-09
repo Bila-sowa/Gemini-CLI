@@ -1,4 +1,4 @@
-"""MCP client lifecycle over stdio and SSE transports.
+"""MCP client lifecycle over stdio, SSE, and Streamable HTTP transports.
 
 The client owns one connection to one configured server. It translates the
 provider SDK's protocol objects into application-level domain types and maps
@@ -29,6 +29,8 @@ from typing import Any, TextIO, cast
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -437,13 +439,25 @@ class McpClient:
             return
 
         if not config.url:
-            msg = f"MCP server '{config.name}' has no SSE URL."
+            msg = f"MCP server '{config.name}' has no remote URL."
             raise McpConnectionError(msg)
-        async with sse_client(
-            config.url,
-            headers=config.headers or None,
-            timeout=self._startup_timeout,
-        ) as streams:
+        if config.transport is TransportType.SSE:
+            async with sse_client(
+                config.url,
+                headers=config.headers or None,
+                timeout=self._startup_timeout,
+            ) as streams:
+                yield streams
+            return
+
+        http_client = create_mcp_http_client(headers=config.headers or None)
+        async with (
+            http_client,
+            streamable_http_client(
+                config.url,
+                http_client=http_client,
+            ) as streams,
+        ):
             yield streams
 
     @staticmethod

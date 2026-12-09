@@ -12,9 +12,8 @@ The integration supports:
   stdout. The command is executed directly, never through a shell.
 - **SSE** — the CLI connects to an HTTP(S) Server-Sent Events endpoint. Optional
   request headers can carry authentication.
-
-Streamable HTTP is not part of this phase; stdio and SSE cover the transports in
-the current implementation plan.
+- **streamable-http** — the CLI connects to the modern MCP HTTP transport.
+  `http` is accepted as an alias in configuration and in `mcp add`.
 
 ## Configuration
 
@@ -54,16 +53,36 @@ enabled = true
 risk_level = "write"
 ```
 
+A Streamable HTTP example using GitHub's hosted server:
+
+```toml
+[[servers]]
+name = "github"
+transport = "streamable-http"
+url = "https://api.githubcopilot.com/mcp/"
+headers = { Authorization = "Bearer github_pat_your_token" }
+enabled = true
+```
+
+Add it from the CLI with the `http` alias:
+
+```bash
+gemini-cli-py mcp add github \
+  --transport http \
+  --url https://api.githubcopilot.com/mcp/ \
+  --header "Authorization=Bearer github_pat_your_token"
+```
+
 Common fields:
 
 | Field             | Meaning                                                                |
 | ----------------- | ---------------------------------------------------------------------- |
 | `name`            | Unique server name, used as a prefix when tool names conflict.         |
-| `transport`       | `stdio` or `sse`.                                                      |
+| `transport`       | `stdio`, `sse`, or `streamable-http` (`http` is an alias).             |
 | `command` / `args`| Executable and arguments for stdio.                                    |
-| `url`             | HTTP(S) SSE endpoint.                                                  |
+| `url`             | HTTP(S) endpoint for SSE or Streamable HTTP.                            |
 | `env`             | Extra environment variables for a stdio server.                        |
-| `headers`         | Extra HTTP request headers for an SSE server.                          |
+| `headers`         | Extra HTTP request headers for a remote server.                        |
 | `enabled`         | Skip a server at startup without deleting its entry.                   |
 | `timeout_seconds` | Tool-call timeout for this server.                                     |
 | `risk_level`      | Optional approval override: `read`, `write`, or `destructive`.        |
@@ -81,6 +100,9 @@ gemini-cli-py mcp add filesystem --command npx \
   --arg -y --arg @modelcontextprotocol/server-filesystem
 gemini-cli-py mcp add remote --transport sse \
   --url https://example.com/sse --header Authorization="Bearer token"
+gemini-cli-py mcp add github --transport http \
+  --url https://api.githubcopilot.com/mcp/ \
+  --header Authorization="Bearer github_pat_token"
 gemini-cli-py mcp test filesystem
 gemini-cli-py mcp remove filesystem
 ```
@@ -121,7 +143,8 @@ An unknown risk value is treated as destructive by the approval layer.
   in length before being exported to the model.
 - Server stderr is logged at debug level and still passes through the
   application's secret-redaction filter. Configuration values are never logged.
-- SSE URLs reject embedded credentials, non-HTTP(S) schemes, and fragments.
-  Authenticate with headers instead.
+- Remote URLs reject embedded credentials, non-HTTP(S) schemes, and fragments.
+  Authenticate with headers instead. Streamable HTTP follows redirects only
+  within the endpoint's origin.
 - A failed server does not abort startup. The CLI keeps its built-in tools and
   reports the failure through logs and `mcp list --probe`.

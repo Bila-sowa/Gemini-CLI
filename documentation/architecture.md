@@ -448,8 +448,9 @@ generated parameters must be validated before execution.
 The `mcp` package extends the tool registry with tools exposed by external MCP
 servers:
 
-- `client.py` manages MCP sessions over stdio and SSE through the official MCP
-  SDK. It owns startup, initialization, discovery, calls, timeouts, and cleanup;
+- `client.py` manages MCP sessions over stdio, SSE, and Streamable HTTP through
+  the official MCP SDK. It owns startup, initialization, discovery, calls,
+  timeouts, and cleanup;
 - `server_config.py` validates server declarations and atomically stores them in
   the user-owned `~/.gemini-cli/mcp.toml`. Project configuration cannot add MCP
   servers because a stdio declaration is an arbitrary command;
@@ -614,6 +615,9 @@ The test suite mirrors architectural boundaries:
   scenarios with fake LLM and tool implementations;
 - `tests/integration/test_mcp_agent.py` drives an MCP tool through the real
   adapter and agent loop over an in-process MCP transport;
+- `tests/integration/test_mcp_stdio.py` and
+  `tests/integration/test_mcp_streamable_http.py` exercise the real stdio and
+  Streamable HTTP transports against local servers;
 - `tests/e2e/` exercises the CLI with deterministic model and MCP fakes; tests
   that need real external services are opt-in integration tests;
 - `tests/fixtures/mock_responses/` stores deterministic model and protocol

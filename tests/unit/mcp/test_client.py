@@ -189,3 +189,52 @@ async def test_sse_transport_parameters(monkeypatch: pytest.MonkeyPatch) -> None
     assert captured["url"] == "https://example.com/sse"
     assert captured["kwargs"]["headers"] == {"Authorization": "Bearer token"}
     assert captured["kwargs"]["timeout"] == 4
+
+
+async def test_streamable_http_transport_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    class FakeHttpClient:
+        async def __aenter__(self) -> FakeHttpClient:
+            captured["client_entered"] = True
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            captured["client_closed"] = True
+
+    def fake_create_client(headers: dict[str, str] | None = None) -> FakeHttpClient:
+        captured["headers"] = headers
+        return FakeHttpClient()
+
+    @asynccontextmanager
+    async def fake_streamable(url: str, **kwargs: Any):
+        captured["url"] = url
+        captured["http_client"] = kwargs.get("http_client")
+        yield (object(), object())
+
+    monkeypatch.setattr(
+        "gemini_cli.mcp.client.create_mcp_http_client",
+        fake_create_client,
+    )
+    monkeypatch.setattr(
+        "gemini_cli.mcp.client.streamable_http_client",
+        fake_streamable,
+    )
+    client = McpClient()
+    server_config = McpServerConfig(
+        name="github",
+        transport=TransportType.STREAMABLE_HTTP,
+        url="https://api.githubcopilot.com/mcp/",
+        headers={"Authorization": "Bearer token"},
+    )
+
+    async with client._default_transport(server_config):
+        pass
+
+    assert captured["url"] == "https://api.githubcopilot.com/mcp/"
+    assert captured["headers"] == {"Authorization": "Bearer token"}
+    assert captured["http_client"] is not None
+    assert captured["client_entered"] is True
+    assert captured["client_closed"] is True
