@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL, THINKING_LEVELS
-from gemini_cli.llm.catalog import is_chat_model_name
+from gemini_cli.llm.catalog import (
+    DiscoveredModel,
+    is_chat_model_name,
+    is_gemini_model_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +22,14 @@ logger = logging.getLogger(__name__)
 # custom model is never rejected locally for being too small.
 CUSTOM_MODEL_CONTEXT_WINDOW = 1_048_576
 CUSTOM_MODEL_MAX_OUTPUT_TOKENS = 65_536
+
+# Provider catalogues can report implausible limits; ignore values outside
+# these bounds instead of breaking context accounting.
+_MAX_DISCOVERED_CONTEXT_WINDOW = 10_000_000
+_MAX_DISCOVERED_OUTPUT_TOKENS = 1_000_000
+_MAX_DISPLAY_NAME_CHARS = 80
+_DISCOVERED_DESCRIPTION = "Model discovered from the configured API endpoint."
+_SAMPLING_PARAMS = frozenset({"temperature", "top_p", "top_k"})
 
 # Thinking levels supported by the Gemini 3/4 families. Gemini 3.1 Pro does not
 # expose ``minimal``; the other reasoning models in the registry accept all of
@@ -67,6 +79,16 @@ class ModelInfo:
     def supports_thinking_level(self) -> bool:
         """Return whether the model exposes controllable thinking levels."""
         return bool(self.thinking_levels)
+
+
+@dataclass(frozen=True)
+class CatalogSummary:
+    """Counts from the last successful endpoint discovery."""
+
+    scanned: int
+    chat_capable: int
+    supported: int
+    provider_only: int
 
 
 # Registry of known text models, newest first. ``fallback`` points to another
@@ -269,17 +291,20 @@ BUILTIN_MODEL_REGISTRY: dict[str, ModelInfo] = {
 
 
 # Names the active endpoint reported. ``None`` means discovery has not produced
-# a usable answer yet, so every built-in model is offered. Once a catalog
-# arrives, the model menu is restricted to the built-in models it contains.
+# a usable answer yet, so every known model is offered. Once a catalog arrives,
+# the menu is restricted to the models it contains.
 _endpoint_models: frozenset[str] | None = None
 
-# Provider ids reported for built-in models, for endpoints that prefix names
+# Provider ids reported for models, for endpoints that prefix names
 # (``google/gemini-3.8-flash``). Requests use the provider id while the
-# registry, history, and menu keep the stable built-in name.
+# registry, history, and menu keep the stable canonical name.
 _endpoint_model_ids: dict[str, str] = {}
 
-# The CLI's model registry. Only built-in entries are ever registered: provider
-# catalogues can hide a model, but they cannot add one the CLI does not know.
+# Counts from the last successful discovery, used to explain what happened.
+_endpoint_summary: CatalogSummary | None = None
+
+# The CLI's model registry. Built-in entries keep their published metadata;
+# provider catalogues can enrich them and add Gemini/Gemma tool-capable models.
 MODEL_REGISTRY: dict[str, ModelInfo] = dict(BUILTIN_MODEL_REGISTRY)
 
 
@@ -293,8 +318,8 @@ class UnknownModelError(ValueError):
 
 
 def _all_model_names() -> set[str]:
-    """Return every model name the CLI registers."""
-    return set(BUILTIN_MODEL_REGISTRY)
+    """Return every model name the CLI currently knows."""
+    return set(MODEL_REGISTRY)
 
 
 @dataclass(frozen=True)
@@ -396,16 +421,90 @@ def canonical_model_name(name: str) -> str:
     return normalized.rsplit("/", 1)[-1]
 
 
+def _reset_registry() -> None:
+    """Restore the registry to built-in entries only."""
+    MODEL_REGISTRY.clear()
+    MODEL_REGISTRY.update(BUILTIN_MODEL_REGISTRY)
+
+
+def _sampling_supported(parameters: frozenset[str] | None) -> bool:
+    return bool(parameters is not None and (_SAMPLING_PARAMS & parameters))
+
+
+def _effective_builtin(base: ModelInfo, metadata: DiscoveredModel) -> ModelInfo:
+    """Merge provider metadata into a built-in model without losing identity.
+
+    Display fields and limits come from the provider when present. Thinking
+    levels can be added when the provider advertises reasoning or removed when
+    it explicitly does not. Sampling is only ever narrowed, never broadened.
+    """
+    updates: dict[str, Any] = {}
+
+    display = metadata.display_name
+    if display and display.strip():
+        updates["display_name"] = display.strip()[:_MAX_DISPLAY_NAME_CHARS]
+    if metadata.description:
+        updates["description"] = metadata.description
+    if (
+        metadata.context_window
+        and 0 < metadata.context_window <= _MAX_DISCOVERED_CONTEXT_WINDOW
+    ):
+        updates["context_window"] = metadata.context_window
+    if (
+        metadata.max_output_tokens
+        and 0 < metadata.max_output_tokens <= _MAX_DISCOVERED_OUTPUT_TOKENS
+    ):
+        updates["max_output_tokens"] = metadata.max_output_tokens
+
+    if metadata.reasoning is True and not base.thinking_levels:
+        updates["thinking_levels"] = frozenset(THINKING_LEVELS)
+    elif metadata.reasoning is False and base.thinking_levels:
+        updates["thinking_levels"] = frozenset()
+
+    if metadata.sampling_params is not None:
+        updates["supports_sampling_params"] = (
+            base.supports_sampling_params
+            and _sampling_supported(metadata.sampling_params)
+        )
+
+    return replace(base, **updates) if updates else base
+
+
+def _discovered_info(metadata: DiscoveredModel, canonical: str) -> ModelInfo:
+    """Build metadata for a Gemini/Gemma model the CLI registry did not know."""
+    display = (metadata.display_name or canonical).strip()[:_MAX_DISPLAY_NAME_CHARS]
+    context_window = metadata.context_window
+    if not context_window or context_window > _MAX_DISCOVERED_CONTEXT_WINDOW:
+        context_window = CUSTOM_MODEL_CONTEXT_WINDOW
+    max_output_tokens = metadata.max_output_tokens
+    if not max_output_tokens or max_output_tokens > _MAX_DISCOVERED_OUTPUT_TOKENS:
+        max_output_tokens = CUSTOM_MODEL_MAX_OUTPUT_TOKENS
+    return ModelInfo(
+        name=canonical,
+        display_name=display or canonical,
+        tier=ModelTier.FLASH,
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        description=metadata.description or _DISCOVERED_DESCRIPTION,
+        fallback=None,
+        thinking_levels=(
+            frozenset(THINKING_LEVELS) if metadata.reasoning else frozenset()
+        ),
+        supports_sampling_params=_sampling_supported(metadata.sampling_params),
+    )
+
+
 def register_endpoint_catalog(
-    names: Iterable[str],
+    entries: Iterable[DiscoveredModel | str],
     *,
     scanned: int | None = None,
 ) -> list[str]:
-    """Restrict the model menu to the built-in models this endpoint offers.
+    """Register the Gemini/Gemma tool-capable models an endpoint offers.
 
-    Only names that map to an entry in :data:`BUILTIN_MODEL_REGISTRY` are
-    recorded. Provider-only models, non-chat entries, and malformed names are
-    ignored and never registered, so the CLI's model list stays authoritative.
+    Built-in models keep their identity and gain provider metadata when the
+    catalogue supplies it. Additional Gemini/Gemma models are registered with
+    the catalogue's metadata, or conservative defaults. Non-Gemini, non-chat,
+    and malformed entries are ignored.
 
     ``scanned`` is the number of raw catalogue entries the endpoint returned. A
     non-empty catalogue where every entry was filtered out is authoritative: it
@@ -414,48 +513,95 @@ def register_endpoint_catalog(
     leaves the current catalog unchanged.
 
     Returns:
-        The built-in model names the endpoint supports, in catalogue order.
+        The canonical model names the endpoint supports, in catalogue order.
     """
+    candidates: list[DiscoveredModel] = []
+    for entry in entries:
+        metadata = (
+            entry
+            if isinstance(entry, DiscoveredModel)
+            else DiscoveredModel(provider_id=str(entry))
+        )
+        provider_id = metadata.provider_id.strip().removeprefix("models/")
+        canonical = canonical_model_name(provider_id)
+        if not (
+            _is_valid_custom_model_name(canonical)
+            and is_chat_model_name(canonical)
+            and is_gemini_model_name(canonical)
+        ):
+            continue
+        candidates.append(replace(metadata, provider_id=provider_id))
+
     supported: list[str] = []
     provider_ids: dict[str, str] = {}
+    effective: dict[str, ModelInfo] = {}
     seen: set[str] = set()
-    for name in names:
-        if not _is_valid_custom_model_name(name.strip()):
-            continue
-        reported = name.strip().removeprefix("models/")
-        canonical = canonical_model_name(reported)
-        if canonical not in BUILTIN_MODEL_REGISTRY or canonical in seen:
-            continue
-        if not is_chat_model_name(canonical):
+    for metadata in candidates:
+        canonical = canonical_model_name(metadata.provider_id)
+        if canonical in seen:
             continue
         seen.add(canonical)
         supported.append(canonical)
-        if reported != canonical:
-            provider_ids[canonical] = reported
+        if metadata.provider_id != canonical:
+            provider_ids[canonical] = metadata.provider_id
 
-    global _endpoint_models
-    if not supported and scanned:
-        # The endpoint answered but nothing usable survived the filters.
-        _endpoint_models = frozenset()
-        _endpoint_model_ids.clear()
-        return []
+        base = BUILTIN_MODEL_REGISTRY.get(canonical)
+        effective[canonical] = (
+            _effective_builtin(base, metadata)
+            if base is not None
+            else _discovered_info(metadata, canonical)
+        )
 
+    global _endpoint_models, _endpoint_summary
+    scanned_count = scanned if scanned is not None else len(candidates)
     if not supported:
+        if scanned:
+            # The endpoint answered but nothing usable survived the filters.
+            _endpoint_models = frozenset()
+            _endpoint_model_ids.clear()
+            _reset_registry()
+            _endpoint_summary = CatalogSummary(
+                scanned=scanned_count,
+                chat_capable=len(candidates),
+                supported=0,
+                provider_only=0,
+            )
         return []
 
     _endpoint_models = frozenset(supported)
     _endpoint_model_ids.clear()
     _endpoint_model_ids.update(provider_ids)
+    _reset_registry()
+    MODEL_REGISTRY.update(effective)
+    _endpoint_summary = CatalogSummary(
+        scanned=scanned_count,
+        chat_capable=len(candidates),
+        supported=len(supported),
+        provider_only=sum(
+            1 for name in supported if name not in BUILTIN_MODEL_REGISTRY
+        ),
+    )
     return supported
 
 
 def clear_endpoint_catalog() -> None:
-    """Forget the endpoint catalog and any provider id aliases."""
-    global _endpoint_models
-    if _endpoint_models is None and not _endpoint_model_ids:
+    """Forget the endpoint catalog, provider aliases, and provider metadata."""
+    global _endpoint_models, _endpoint_summary
+    if (
+        _endpoint_models is None
+        and not _endpoint_model_ids
+        and _endpoint_summary is None
+    ):
         return
     _endpoint_models = None
     _endpoint_model_ids.clear()
+    _endpoint_summary = None
+    _reset_registry()
+
+
+def endpoint_catalog_summary() -> CatalogSummary | None:
+    """Return counts from the last successful discovery, if any."""
+    return _endpoint_summary
 
 
 def endpoint_model_id(name: str) -> str:
@@ -546,12 +692,14 @@ __all__ = [
     "CUSTOM_MODEL_CONTEXT_WINDOW",
     "CUSTOM_MODEL_MAX_OUTPUT_TOKENS",
     "MODEL_REGISTRY",
+    "CatalogSummary",
     "ModelInfo",
     "ModelTier",
     "ToolDefinition",
     "UnknownModelError",
     "canonical_model_name",
     "clear_endpoint_catalog",
+    "endpoint_catalog_summary",
     "endpoint_model_id",
     "get_fallback",
     "get_model",

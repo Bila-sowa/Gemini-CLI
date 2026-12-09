@@ -49,7 +49,9 @@ from gemini_cli.cli.tui.clipboard import (
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
 from gemini_cli.cli.tui.repl import (
     AUTH_OPTIONS,
+    discovery_summary,
     model_options,
+    provider_label,
     role_options,
     theme_options,
     thinking_options,
@@ -382,7 +384,7 @@ class GeminiApp(App[None]):
                     selected = await self.push_screen_wait(
                         MenuScreen(
                             model_options(self.runtime.settings.model),
-                            "Models:",
+                            f"Models ({provider_label(self.runtime)}):",
                             self._theme,
                         )
                     )
@@ -464,11 +466,7 @@ class GeminiApp(App[None]):
                 f"{self.runtime.settings.base_url}: {exc}"
             )
             return
-        if discovered:
-            self._write_info(
-                f"Endpoint offers {len(discovered)} supported model(s): "
-                f"{self.runtime.settings.base_url}."
-            )
+        self._write_info(discovery_summary(self.runtime, len(discovered)))
         current = self.runtime.settings.model
         if not is_model_supported(current):
             self._write_info(

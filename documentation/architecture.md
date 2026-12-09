@@ -122,6 +122,7 @@ gemini_cli/
 │       │   ├── __init__.py
 │       │   ├── oauth.py
 │       │   ├── api_key.py
+│       │   ├── providers.py
 │       │   └── credentials_store.py
 │       ├── config/
 │       │   ├── __init__.py
@@ -333,9 +334,10 @@ The `llm` package isolates all provider-specific behavior:
   `1.0`.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
-  strict for internal registry lookups. The registry itself is closed: an
-  endpoint catalogue can only report which built-in models are available, never
-  add or overwrite an entry;
+  strict for internal registry lookups. The built-in registry supplies
+  published metadata; discovery can enrich those entries and register
+  additional Gemini/Gemma tool-capable models with provider metadata or
+  conservative defaults. Non-Gemini entries are ignored;
 - `retry.py` applies bounded exponential backoff to transient failures and
   rate limits;
 - `prompts/system.py` composes trusted system instructions;
@@ -362,17 +364,24 @@ is explicit — `/model` in the TUI and the line-mode `/model` command query the
 endpoint — and a failed lookup is reported without breaking the session. Gemini
 catalogues are read through the SDK; OpenAI-compatible catalogues are read from
 `GET /models` with a Bearer token so provider metadata such as
-`supported_parameters` is available. The catalogue is first reduced to chat
-models that produce text and advertise function tools (image, audio, live,
-embedding, and decision entries are dropped), then matched against the built-in
-registry. The registry is a whitelist: provider-only models are never registered
-or shown. Built-ins the provider does not offer are hidden, while the currently
-configured model stays visible with a warning. An empty or failed catalogue
-leaves every built-in available so the application keeps working offline.
-Provider ids that prefix names (for example `google/gemini-3.8-flash`) map back
-to the built-in model; requests use the provider id while the UI keeps the
-stable name. When discovery has not run, an OpenAI-compatible provider's
-namespace is used to qualify a registered name.
+`supported_parameters` is available. The catalogue is reduced to
+Gemini/Gemma chat models that produce text and advertise function tools (image,
+audio, live, embedding, decision, and non-Google entries are dropped). Built-in
+models keep their published metadata and gain provider display names, context
+windows, limits, and capability hints when the catalogue supplies them.
+Additional Gemini/Gemma models are registered with provider metadata or
+conservative defaults and no fallback. Models the provider does not offer are
+hidden from the menu, while the currently configured model stays visible with a
+warning. An empty or failed catalogue leaves every known model available so the
+application keeps working offline. Provider ids that prefix names (for example
+`google/gemini-3.8-flash`) map back to the canonical model; requests use the
+provider id while the UI keeps the stable name. When discovery has not run, an
+OpenAI-compatible provider's namespace is used to qualify a registered name.
+Discovery also records a summary of how many entries were reported, how many
+were usable, and how many provider-only models were registered; the `/model`
+menu shows the provider name and the summary. `providers list` and
+`providers detect` expose the same registry and key detection from the command
+line.
 
 Untrusted user or tool content must remain separate from system instructions.
 Fallbacks and retries must be bounded, observable, and restricted to errors

@@ -6,6 +6,7 @@ import dataclasses
 
 import pytest
 
+from gemini_cli.config.defaults import THINKING_LEVELS
 from gemini_cli.llm import models
 from gemini_cli.llm.models import (
     MODEL_REGISTRY,
@@ -285,19 +286,114 @@ def test_endpoint_catalog_hides_unreported_builtins() -> None:
         ]
     )
 
-    assert supported == ["gemini-3.8-flash"]
-    assert [model.name for model in models.supported_models()] == ["gemini-3.8-flash"]
+    assert supported == ["gemini-3.8-flash", "gemini-9-flash-preview"]
+    assert [model.name for model in models.supported_models()] == [
+        "gemini-3.8-flash",
+        "gemini-9-flash-preview",
+    ]
     assert models.is_model_supported("gemini-3.8-flash") is True
-    assert models.is_model_supported("gemini-9-flash-preview") is False
+    assert models.is_model_supported("gemini-9-flash-preview") is True
     assert models.is_model_supported("gemini-4-argon") is False
 
 
-def test_provider_only_models_are_never_registered() -> None:
+def test_discovered_models_are_registered_without_fallback() -> None:
     models.register_endpoint_catalog(["gemini-3.8-flash", "gemini-9-flash-preview"])
 
-    with pytest.raises(UnknownModelError):
-        get_model("gemini-9-flash-preview")
-    assert "gemini-9-flash-preview" not in MODEL_REGISTRY
+    discovered = get_model("gemini-9-flash-preview")
+    assert discovered.fallback is None
+    assert discovered.context_window == models.CUSTOM_MODEL_CONTEXT_WINDOW
+    assert "gemini-9-flash-preview" in MODEL_REGISTRY
+
+
+def test_non_gemini_models_are_never_registered() -> None:
+    supported = models.register_endpoint_catalog(
+        ["meta-llama/llama-3.1-70b-instruct", "gemini-3.8-flash"]
+    )
+
+    assert supported == ["gemini-3.8-flash"]
+    assert "llama-3.1-70b-instruct" not in MODEL_REGISTRY
+
+
+def test_provider_metadata_enriches_a_builtin_model() -> None:
+    from gemini_cli.llm.catalog import DiscoveredModel
+
+    models.register_endpoint_catalog(
+        [
+            DiscoveredModel(
+                provider_id="google/gemini-3.8-flash",
+                display_name="Gemini 3.8 Flash (provider)",
+                description="Provider description.",
+                context_window=500_000,
+                max_output_tokens=32_000,
+                reasoning=True,
+            )
+        ]
+    )
+
+    enriched = get_model("gemini-3.8-flash")
+    assert enriched.display_name == "Gemini 3.8 Flash (provider)"
+    assert enriched.description == "Provider description."
+    assert enriched.context_window == 500_000
+    assert enriched.max_output_tokens == 32_000
+    assert enriched.thinking_levels == frozenset(THINKING_LEVELS)
+    assert models.endpoint_model_id("gemini-3.8-flash") == "google/gemini-3.8-flash"
+
+
+def test_provider_metadata_never_broadens_sampling_support() -> None:
+    from gemini_cli.llm.catalog import DiscoveredModel
+
+    models.register_endpoint_catalog(
+        [
+            DiscoveredModel(
+                provider_id="gemini-3.8-flash",
+                sampling_params=frozenset({"temperature", "top_p", "top_k"}),
+            )
+        ]
+    )
+
+    assert get_model("gemini-3.8-flash").supports_sampling_params is False
+
+
+def test_provider_metadata_can_remove_unsupported_thinking() -> None:
+    from gemini_cli.llm.catalog import DiscoveredModel
+
+    models.register_endpoint_catalog(
+        [
+            DiscoveredModel(
+                provider_id="gemini-3.8-flash",
+                reasoning=False,
+            )
+        ]
+    )
+
+    assert get_model("gemini-3.8-flash").thinking_levels == frozenset()
+
+
+def test_discovered_models_get_provider_metadata() -> None:
+    from gemini_cli.llm.catalog import DiscoveredModel
+
+    models.register_endpoint_catalog(
+        [
+            DiscoveredModel(
+                provider_id="google/gemini-9-flash-preview",
+                display_name="Gemini 9 Flash Preview",
+                context_window=2_000_000,
+                max_output_tokens=128_000,
+                reasoning=True,
+                sampling_params=frozenset({"temperature", "tools"}),
+            )
+        ]
+    )
+
+    discovered = get_model("gemini-9-flash-preview")
+    assert discovered.display_name == "Gemini 9 Flash Preview"
+    assert discovered.context_window == 2_000_000
+    assert discovered.max_output_tokens == 128_000
+    assert discovered.thinking_levels == frozenset(THINKING_LEVELS)
+    assert discovered.supports_sampling_params is True
+    assert models.endpoint_model_id("gemini-9-flash-preview") == (
+        "google/gemini-9-flash-preview"
+    )
 
 
 def test_prefixed_provider_ids_map_to_builtin_models() -> None:
@@ -316,11 +412,13 @@ def test_empty_catalog_does_not_hide_every_model() -> None:
 
 
 def test_clear_resets_the_endpoint_catalog() -> None:
-    models.register_endpoint_catalog(["gemini-3.8-flash"])
+    models.register_endpoint_catalog(["gemini-3.8-flash", "gemini-9-flash-preview"])
     models.clear_endpoint_catalog()
 
     assert {model.name for model in models.supported_models()} == set(MODEL_REGISTRY)
+    assert "gemini-9-flash-preview" not in MODEL_REGISTRY
     assert models.endpoint_model_id("gemini-3.8-flash") == "gemini-3.8-flash"
+    assert models.endpoint_catalog_summary() is None
 
 
 def test_catalog_with_only_builtins_is_still_cleared() -> None:
@@ -333,11 +431,33 @@ def test_catalog_with_only_builtins_is_still_cleared() -> None:
 
 
 def test_catalog_with_no_usable_models_empties_the_menu() -> None:
-    supported = models.register_endpoint_catalog(["gemini-9-flash-preview"], scanned=5)
+    supported = models.register_endpoint_catalog(
+        ["meta-llama/llama-3.1-70b-instruct"],
+        scanned=5,
+    )
 
     assert supported == []
     assert models.supported_models() == []
     assert models.is_model_supported("gemini-3.8-flash") is False
+    summary = models.endpoint_catalog_summary()
+    assert summary is not None
+    assert summary.scanned == 5
+    assert summary.supported == 0
+
+
+def test_summary_reports_provider_only_models() -> None:
+    models.register_endpoint_catalog(
+        ["gemini-3.8-flash", "gemini-9-flash-preview"],
+        scanned=10,
+    )
+
+    summary = models.endpoint_catalog_summary()
+
+    assert summary is not None
+    assert summary.scanned == 10
+    assert summary.chat_capable == 2
+    assert summary.supported == 2
+    assert summary.provider_only == 1
 
 
 def test_zero_scanned_entries_leave_the_catalog_unchanged() -> None:

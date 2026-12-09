@@ -605,7 +605,7 @@ async def test_close_releases_the_sdk_client(
     assert fake_sdk.closed is True
 
 
-async def test_model_discovery_keeps_only_registered_tool_models(
+async def test_model_discovery_registers_tool_capable_gemini_models(
     client: OpenAIClient,
     fake_http: type[FakeHttpClient],
 ) -> None:
@@ -620,8 +620,11 @@ async def test_model_discovery_keeps_only_registered_tool_models(
 
     supported = await client.list_available_models()
 
-    assert supported == ["gemini-3.8-flash"]
+    assert supported == ["gemini-3.8-flash", "gemini-9-flash-preview"]
     assert models.endpoint_model_id("gemini-3.8-flash") == "google/gemini-3.8-flash"
+    assert models.endpoint_model_id("gemini-9-flash-preview") == (
+        "google/gemini-9-flash-preview"
+    )
     assert fake_http.calls == [
         {
             "url": "https://openrouter.ai/api/v1/models",

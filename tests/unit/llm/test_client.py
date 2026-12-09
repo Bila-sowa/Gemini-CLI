@@ -1047,13 +1047,14 @@ def test_create_client_passes_the_configured_base_url(
     assert captured["http_options"].base_url == "https://openrouter.ai/api/v1"
 
 
-async def test_list_available_models_keeps_only_registered_models(
+async def test_list_available_models_registers_discovered_models(
     settings: Settings,
     fake_sdk: FakeSdkClient,
 ) -> None:
     fake_sdk.models.list_page = [
         SimpleNamespace(
             name="models/gemini-3.8-flash",
+            display_name="Gemini 3.8 Flash",
             supported_actions=["generateContent"],
         ),
         SimpleNamespace(
@@ -1072,12 +1073,15 @@ async def test_list_available_models_keeps_only_registered_models(
     finally:
         client.close()
 
-    assert supported == ["gemini-3.8-flash"]
+    assert supported == ["gemini-3.8-flash", "gemini-9-flash-preview"]
     assert fake_sdk.models.list_calls[0]["config"] == {"page_size": 1000}
 
-    from gemini_cli.llm import MODEL_REGISTRY
+    from gemini_cli.llm import MODEL_REGISTRY, get_model
 
-    assert "gemini-9-flash-preview" not in MODEL_REGISTRY
+    discovered = get_model("gemini-9-flash-preview")
+    assert discovered.fallback is None
+    assert "gemini-9-flash-preview" in MODEL_REGISTRY
+    assert MODEL_REGISTRY["gemini-3.8-flash"].display_name == "Gemini 3.8 Flash"
 
 
 async def test_list_available_models_maps_errors(

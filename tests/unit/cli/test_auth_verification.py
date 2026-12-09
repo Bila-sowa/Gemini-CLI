@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from gemini_cli.cli.commands import auth as auth_module
+from gemini_cli.auth import providers as providers_module
 from gemini_cli.llm import LLMError
 from gemini_cli.llm.providers import get_provider
 
@@ -27,7 +27,7 @@ async def test_openai_verification_lists_models_with_bearer_auth() -> None:
         return httpx.Response(200, json={"data": []})
 
     async with _client(handler) as client:
-        await auth_module._verify_openai_key(
+        await providers_module.verify_openai_key(
             "sk-or-secret",
             get_provider("openrouter"),
             client=client,
@@ -44,7 +44,7 @@ async def test_openai_verification_maps_rejected_keys() -> None:
 
     async with _client(handler) as client:
         with pytest.raises(LLMError) as excinfo:
-            await auth_module._verify_openai_key(
+            await providers_module.verify_openai_key(
                 "sk-or-secret",
                 get_provider("openrouter"),
                 client=client,
@@ -61,7 +61,7 @@ async def test_openai_verification_maps_transport_errors() -> None:
 
     async with _client(handler) as client:
         with pytest.raises(LLMError, match="OpenRouter request failed"):
-            await auth_module._verify_openai_key(
+            await providers_module.verify_openai_key(
                 "sk-or-secret",
                 get_provider("openrouter"),
                 client=client,
@@ -81,11 +81,11 @@ async def test_verify_key_dispatches_on_the_provider_protocol(
         del key
         calls.append(("gemini", endpoint))
 
-    monkeypatch.setattr(auth_module, "_verify_openai_key", fake_openai)
-    monkeypatch.setattr(auth_module, "_verify_gemini_key", fake_gemini)
+    monkeypatch.setattr(providers_module, "verify_openai_key", fake_openai)
+    monkeypatch.setattr(providers_module, "verify_gemini_key", fake_gemini)
 
-    await auth_module._verify_key("k", provider=get_provider("openrouter"))
-    await auth_module._verify_key("k", provider=get_provider("google"))
+    await providers_module.verify_key("k", provider=get_provider("openrouter"))
+    await providers_module.verify_key("k", provider=get_provider("google"))
 
     assert calls == [
         ("openai", "openrouter"),

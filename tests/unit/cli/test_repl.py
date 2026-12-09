@@ -1553,14 +1553,43 @@ def test_menu_option_defaults() -> None:
     assert option.description == ""
 
 
-def test_model_options_never_include_provider_only_models() -> None:
+def test_model_options_include_discovered_models() -> None:
     from gemini_cli.llm import register_endpoint_catalog
 
     register_endpoint_catalog(["gemini-9-flash-preview"])
 
     options = model_options()
 
-    assert "gemini-9-flash-preview" not in {option.value for option in options}
+    assert "gemini-9-flash-preview" in {option.value for option in options}
+
+
+def test_model_options_include_context_windows() -> None:
+    options = model_options()
+
+    option = next(item for item in options if item.value == "gemini-3.8-flash")
+    assert "1,048,576 context" in option.description
+
+
+def test_discovery_summary_reports_provider_and_counts() -> None:
+    from gemini_cli.cli.tui.repl import discovery_summary
+    from gemini_cli.llm import register_endpoint_catalog
+
+    class _Runtime:
+        settings = Settings(
+            _env_file=None,
+            base_url="https://openrouter.ai/api/v1",
+        )
+
+    register_endpoint_catalog(
+        ["gemini-3.8-flash", "gemini-9-flash-preview"],
+        scanned=10,
+    )
+
+    summary = discovery_summary(_Runtime(), 2)
+
+    assert summary == (
+        "OpenRouter: 2 supported model(s) of 10 reported (1 provider-only hidden)."
+    )
 
 
 async def test_tui_model_menu_discovers_endpoint_models() -> None:

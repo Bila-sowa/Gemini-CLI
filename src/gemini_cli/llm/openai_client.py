@@ -21,7 +21,7 @@ from openai import AsyncOpenAI
 
 from gemini_cli.config import Settings
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
-from gemini_cli.llm.catalog import tool_capable_model_names
+from gemini_cli.llm.catalog import discovered_models
 from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
@@ -511,12 +511,12 @@ class OpenAIClient:
         return events
 
     async def list_available_models(self) -> list[str]:
-        """Discover which built-in models the configured endpoint offers.
+        """Discover the Gemini/Gemma models the configured endpoint offers.
 
         The catalogue is fetched through ``GET /models`` so OpenRouter metadata
         (``supported_parameters``, ``architecture``) is available, then reduced
-        to tool-capable chat entries. Only names that map to the CLI registry
-        are recorded; provider-only models are never registered.
+        to tool-capable chat entries. Built-in models are enriched and
+        additional Gemini/Gemma models are registered with provider metadata.
 
         Raises:
             LLMError: if the endpoint cannot be queried or returns no catalog.
@@ -553,7 +553,7 @@ class OpenAIClient:
                 f"{self._provider.display_name} returned an unexpected model listing."
             )
 
-        names = tool_capable_model_names(entries)
+        names = discovered_models(entries)
         return register_endpoint_catalog(names, scanned=len(entries))
 
 

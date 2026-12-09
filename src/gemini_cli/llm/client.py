@@ -21,7 +21,7 @@ from google.genai import types
 
 from gemini_cli.config import Settings
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
-from gemini_cli.llm.catalog import tool_capable_model_names
+from gemini_cli.llm.catalog import discovered_models
 from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
@@ -423,11 +423,11 @@ class GeminiClient:
             raise _to_llm_error(exc) from exc
 
     async def list_available_models(self) -> list[str]:
-        """Discover which built-in models the configured endpoint offers.
+        """Discover the Gemini/Gemma models the configured endpoint offers.
 
-        The catalogue is filtered to tool-capable chat entries, and only names
-        that map to the CLI's built-in registry are kept. Provider-only models
-        are never registered.
+        The catalogue is filtered to tool-capable chat entries, and built-in
+        models gain provider metadata. Additional Gemini/Gemma models are
+        registered with the catalogue's metadata or conservative defaults.
 
         Raises:
             LLMError: if the endpoint cannot be queried.
@@ -439,11 +439,11 @@ class GeminiClient:
                     config=cast("Any", {"page_size": 1000}),
                 )
                 entries = await _model_entries(page)
-                names = tool_capable_model_names(entries)
+                discovered = discovered_models(entries)
         except Exception as exc:
             raise _to_llm_error(exc) from exc
 
-        return register_endpoint_catalog(names, scanned=len(entries))
+        return register_endpoint_catalog(discovered, scanned=len(entries))
 
     def _retry_policy(self) -> RetryPolicy:
         return RetryPolicy(max_attempts=max(1, self._settings.retry_attempts))

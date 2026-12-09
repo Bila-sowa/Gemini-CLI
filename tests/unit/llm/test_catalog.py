@@ -7,8 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from gemini_cli.llm.catalog import (
+    discovered_models,
+    entry_metadata,
     entry_name,
     is_chat_model_name,
+    is_gemini_model_name,
     outputs_text,
     supports_generate_content,
     supports_tools,
@@ -26,10 +29,10 @@ def test_entry_name_reads_openai_style_ids() -> None:
     assert entry_name({"id": "google/gemini-3.8-flash"}) == "google/gemini-3.8-flash"
 
 
-def test_entry_name_prefers_name_over_id() -> None:
-    entry = {"name": "models/gemini-3.8-flash", "id": "google/other"}
+def test_entry_name_prefers_the_request_id() -> None:
+    entry = {"name": "Google: Gemini 3.8 Flash", "id": "models/google/gemini-3.8-flash"}
 
-    assert entry_name(entry) == "gemini-3.8-flash"
+    assert entry_name(entry) == "google/gemini-3.8-flash"
 
 
 def test_entry_name_rejects_entries_without_a_name_or_id() -> None:
@@ -47,6 +50,8 @@ def test_entry_name_rejects_entries_without_a_name_or_id() -> None:
         "gemini-live-2.5-flash-preview",
         "gemini-2.5-computer-use-preview",
         "gemini-embedding-001",
+        "gemini-omni-1.2-flash",
+        "gemini-omni-flash-preview",
     ],
 )
 def test_non_chat_names_are_rejected(name: str) -> None:
@@ -149,3 +154,103 @@ def test_tool_capable_model_names_reads_openai_entries() -> None:
     ]
 
     assert tool_capable_model_names(entries) == ["google/gemini-3.8-flash"]
+
+
+def test_openai_entries_expose_metadata() -> None:
+    entry = {
+        "id": "google/gemini-2.5-flash",
+        "name": "Google: Gemini 2.5 Flash",
+        "description": "Fast Gemini model.",
+        "context_length": 1_048_576,
+        "top_provider": {"max_completion_tokens": 65_536},
+        "supported_parameters": ["tools", "temperature", "reasoning"],
+        "architecture": {"output_modalities": ["text"]},
+    }
+
+    metadata = entry_metadata(entry)
+
+    assert metadata is not None
+    assert metadata.provider_id == "google/gemini-2.5-flash"
+    assert metadata.display_name == "Google: Gemini 2.5 Flash"
+    assert metadata.description == "Fast Gemini model."
+    assert metadata.context_window == 1_048_576
+    assert metadata.max_output_tokens == 65_536
+    assert metadata.reasoning is True
+    assert metadata.sampling_params == frozenset({"tools", "temperature", "reasoning"})
+
+
+def test_google_entries_expose_metadata() -> None:
+    entry = SimpleNamespace(
+        name="models/gemini-3.8-flash",
+        display_name="Gemini 3.8 Flash",
+        description="Balanced model.",
+        input_token_limit=1_048_576,
+        output_token_limit=65_536,
+        supported_actions=["generateContent"],
+    )
+
+    metadata = entry_metadata(entry)
+
+    assert metadata is not None
+    assert metadata.provider_id == "gemini-3.8-flash"
+    assert metadata.display_name == "Gemini 3.8 Flash"
+    assert metadata.context_window == 1_048_576
+    assert metadata.max_output_tokens == 65_536
+    assert metadata.reasoning is None
+    assert metadata.sampling_params is None
+
+
+def test_google_entries_report_thinking_support() -> None:
+    entry = SimpleNamespace(
+        name="models/gemini-2.5-flash",
+        display_name="Gemini 2.5 Flash",
+        thinking=True,
+        supported_actions=["generateContent"],
+    )
+
+    metadata = entry_metadata(entry)
+
+    assert metadata is not None
+    assert metadata.reasoning is True
+
+
+def test_non_gemini_models_are_ignored() -> None:
+    entry = {
+        "id": "meta-llama/llama-3.1-70b-instruct",
+        "supported_parameters": ["tools"],
+        "architecture": {"output_modalities": ["text"]},
+    }
+
+    assert entry_metadata(entry) is None
+    assert is_gemini_model_name("meta-llama/llama-3.1-70b-instruct") is False
+
+
+def test_discovered_models_returns_metadata_for_each_usable_entry() -> None:
+    entries = [
+        {"id": "google/gemini-3.8-flash", "supported_parameters": ["tools"]},
+        {
+            "id": "google/gemini-4-carbon",
+            "supported_parameters": ["tools"],
+            "architecture": {"output_modalities": ["image"]},
+        },
+        {"id": "meta-llama/llama-3.1-70b-instruct", "supported_parameters": ["tools"]},
+    ]
+
+    discovered = discovered_models(entries)
+
+    assert [model.provider_id for model in discovered] == ["google/gemini-3.8-flash"]
+
+
+def test_invalid_limits_are_ignored() -> None:
+    entry = {
+        "id": "google/gemini-2.5-flash",
+        "context_length": -1,
+        "top_provider": {"max_completion_tokens": "n/a"},
+        "supported_parameters": ["tools"],
+    }
+
+    metadata = entry_metadata(entry)
+
+    assert metadata is not None
+    assert metadata.context_window is None
+    assert metadata.max_output_tokens is None

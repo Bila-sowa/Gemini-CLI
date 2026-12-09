@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from gemini_cli import __version__
 from gemini_cli.auth import AuthenticationError, CredentialStoreError
-from gemini_cli.cli.commands import auth, chat, config, run
+from gemini_cli.cli.commands import auth, chat, config, providers, run
 from gemini_cli.config import Settings
 from gemini_cli.llm import UnknownModelError
 from gemini_cli.llm.prompts import PromptError
@@ -38,6 +38,14 @@ config_app = typer.Typer(
 config_app.command("show")(config.show)
 config_app.command("set")(config.set_value)
 app.add_typer(config_app, name="config")
+
+providers_app = typer.Typer(
+    help="Provider commands.",
+    no_args_is_help=True,
+)
+providers_app.command("list")(providers.list_providers_command)
+providers_app.command("detect")(providers.detect)
+app.add_typer(providers_app, name="providers")
 
 
 def version_callback(value: bool) -> None:
