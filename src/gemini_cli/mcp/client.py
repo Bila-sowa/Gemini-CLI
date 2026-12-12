@@ -31,7 +31,9 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
+from mcp.shared.exceptions import MCPError
 from mcp.types import (
+    REQUEST_TIMEOUT,
     AudioContent,
     BlobResourceContents,
     CallToolResult,
@@ -322,26 +324,30 @@ class McpClient:
                 session.call_tool(name, arguments),
                 timeout=config.timeout_seconds,
             )
-        except TimeoutError:
-            logger.warning(
-                "MCP tool %s on server %s timed out after %ss; closing the connection.",
-                name,
-                config.name,
-                config.timeout_seconds,
-            )
-            await self.disconnect()
-            return ToolResult(
-                success=False,
-                output="",
-                error=(
-                    f"MCP tool '{name}' timed out after "
-                    f"{config.timeout_seconds:g} seconds."
-                ),
-                metadata={"server": config.name, "tool": name, "timeout": True},
-            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            is_timeout = isinstance(exc, TimeoutError) or (
+                isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT
+            )
+            if is_timeout:
+                logger.warning(
+                    "MCP tool %s on server %s timed out after %ss; "
+                    "closing the connection.",
+                    name,
+                    config.name,
+                    config.timeout_seconds,
+                )
+                await self.disconnect()
+                return ToolResult(
+                    success=False,
+                    output="",
+                    error=(
+                        f"MCP tool '{name}' timed out after "
+                        f"{config.timeout_seconds:g} seconds."
+                    ),
+                    metadata={"server": config.name, "tool": name, "timeout": True},
+                )
             logger.warning(
                 "MCP tool %s on server %s failed (%s).",
                 name,

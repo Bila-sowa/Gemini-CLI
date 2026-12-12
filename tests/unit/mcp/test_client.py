@@ -8,6 +8,7 @@ from unittest.mock import ANY
 
 import pytest
 from mcp import types
+from mcp.shared.exceptions import MCPError
 
 from gemini_cli.mcp.client import McpClient, McpConnectionError
 from gemini_cli.mcp.server_config import McpServerConfig, TransportType
@@ -114,6 +115,32 @@ async def test_timeout_closes_the_connection() -> None:
     try:
         result = await client.call_tool("echo", {"text": "slow"})
         assert result.success is False
+        assert "timed out" in (result.error or "").lower()
+        assert client.is_connected is False
+    finally:
+        await client.disconnect()
+
+
+async def test_sdk_timeout_closes_the_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    builder = build_tool_server()
+    client = McpClient(transport_factory=transport_factory(builder))
+    await client.connect(config())
+
+    async def raise_sdk_timeout(name: str, arguments: dict[str, Any]) -> None:
+        del name, arguments
+        raise MCPError(
+            code=types.REQUEST_TIMEOUT,
+            message="Request 'tools/call' timed out",
+        )
+
+    session = client._require_session()
+    monkeypatch.setattr(session, "call_tool", raise_sdk_timeout)
+    try:
+        result = await client.call_tool("echo", {"text": "slow"})
+        assert result.success is False
+        assert result.metadata["timeout"] is True
         assert "timed out" in (result.error or "").lower()
         assert client.is_connected is False
     finally:
