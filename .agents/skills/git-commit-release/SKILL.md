@@ -1,22 +1,25 @@
 ---
 name: git-commit-release
-description: Automates the full release-commit workflow for a git repository - inspects every changed file, writes a commit title and body (including a per-file changelog list), decides whether the change is a semver major/minor/patch bump, updates the version number in every project manifest it can find (package.json, pyproject.toml, Cargo.toml, composer.json, *.csproj, Chart.yaml, VERSION, pom.xml, build.gradle, etc.), then commits, tags the release as vX.Y.Z, and pushes both - always showing the user the full commit message and getting explicit confirmation before anything is pushed. Use this whenever the user wants to commit their changes, ship a release, bump the version, tag a new version, or asks for a commit message/changelog for their current working-tree changes - including casual phrasing like "commit this", "запуш зміни", "release a new version", "зроби реліз і тег", "bump the version and tag it", or "push my changes with a version bump".
+description: Automates the full release-commit workflow for a git repository - inspects every changed file, writes a commit title and body (including a per-file changelog list), decides whether the change is a semver major/minor/patch bump, updates the version number in every project manifest it can find (package.json, pyproject.toml, Cargo.toml, composer.json, *.csproj, Chart.yaml, VERSION, pom.xml, build.gradle, etc.), then commits, tags the release as vX.Y.Z, pushes both, and creates a GitHub Release through GitHub CLI - always showing the user the full commit message and release notes and getting explicit confirmation before anything is pushed or published. It can also backfill a GitHub Release for an existing tag without creating a new version. Use this whenever the user wants to commit their changes, ship a release, bump the version, tag a new version, or asks for a commit message/changelog for their current working-tree changes - including casual phrasing like "commit this", "запуш зміни", "release a new version", "зроби реліз і тег", "bump the version and tag it", or "push my changes with a version bump".
 ---
 
 # Git Commit & Release
 
 This skill turns a dirty working tree into a properly versioned, tagged, pushed
-release: survey what changed → decide the bump → draft the commit → get the
-user's sign-off → update version files → commit → tag → push.
+release with published GitHub release notes: survey what changed → decide the
+bump → draft the commit and release notes → get the user's sign-off → update
+version files → commit → tag → push → create the GitHub Release. It can also
+publish release notes for an existing tag without changing the working tree.
 
 ## Why the order matters
 
 A version bump and a pushed tag are not easily undone once someone else has
 pulled them, so this workflow is built around one principle: **nothing
-gets written to disk, committed, or pushed until the user has seen the exact
-commit message and version change and approved it.** Everything before that
-point is read-only analysis. Everything after it happens in one confirmed
-batch, so the user isn't asked to approve five separate times.
+gets written to disk, committed, pushed, or published until the user has seen
+the exact commit message, release notes, and version change and approved
+them.** Everything before that point is read-only analysis. Everything after it
+happens in one confirmed batch, so the user isn't asked to approve five
+separate times.
 
 ## Step 1 — Survey the changes
 
@@ -152,10 +155,17 @@ Before writing or running anything else, show the user:
 - exactly which files will have their version field updated
 - the tag name (`v<new-version>`)
 - the remote and branch this will push to (`git remote -v`, `git branch --show-current`)
+- the GitHub Release title, complete release notes, target branch, and whether
+  it will be published as a prerelease
+
+Before asking for confirmation, run `gh auth status` and check
+`gh release view v<new-version>` so missing authentication or an existing
+release is discovered before anything is written. If the release already
+exists, stop and report it; never overwrite it without a new explicit request.
 
 Then explicitly ask them to confirm before anything is written, committed,
-or pushed. This is a hard requirement, not a nicety — treat it the same way
-regardless of how simple the change looks. If the user asks for changes
+pushed, or published. This is a hard requirement, not a nicety — treat it the
+same way regardless of how simple the change looks. If the user asks for changes
 (different title, different bump, drop a file from the changelog), revise
 and show the updated version before proceeding — don't just proceed on the
 assumption they'll be fine with it.
@@ -198,14 +208,50 @@ git push origin v<new-version>
 If the current branch has no upstream yet, use `git push -u origin <branch>`
 for the first push instead.
 
-## Step 10 — Report back
+## Step 10 — Create the GitHub Release
 
-Tell the user the commit hash, the tag name, and confirm both pushed
-successfully. If a push is rejected (e.g. the remote has commits this
-branch doesn't), don't force-push or retry blindly — that's exactly the
-kind of surprising, hard-to-undo action this workflow exists to avoid.
-Explain what happened and let the user decide how to resolve it (usually
-pulling/rebasing first).
+Draft concise, user-facing release notes from the actual changes: a short
+summary, grouped `Added` / `Fixed` / `Changed` / `Documentation` entries when
+applicable, and a `Full Changelog` compare link. Do not use the per-file commit
+changelog as a substitute for release notes. For an alpha `0.x` project,
+propose `--prerelease` and include that choice in the confirmed preview.
+
+After the branch and tag pushes succeed, publish the confirmed notes through
+GitHub CLI:
+
+```bash
+gh release create v<new-version> \
+  --verify-tag \
+  --target <branch> \
+  --title "<release-title>" \
+  --notes "<release-notes>"
+```
+
+Append `--prerelease` when that was confirmed. Do not attach build artifacts
+unless the user requested them.
+
+### Backfill a release for an existing tag
+
+When the user asks to create a GitHub Release for a tag that already exists,
+skip the working-tree survey, version bump, commit, and branch push. Verify the
+remote tag with `git ls-remote --tags origin`, check that no release exists,
+draft the notes from the tag's actual changes, show the complete release title,
+notes, target, and prerelease choice, and get explicit confirmation. Then run
+the same `gh release create --verify-tag` command. Never create a new version
+just to backfill release notes.
+
+If release creation fails after the pushes, do not delete the commit or tag and
+do not retry blindly. Report exactly which steps succeeded, fix the stated
+cause, and rerun only the release-creation step when it is safe.
+
+## Step 11 — Report back
+
+Tell the user the commit hash, tag name, and GitHub Release URL, and confirm
+that the branch, tag, and release were all published. If a push is rejected
+(e.g. the remote has commits this branch doesn't), don't force-push or retry
+blindly — that's exactly the kind of surprising, hard-to-undo action this
+workflow exists to avoid. Explain what happened and let the user decide how to
+resolve it (usually pulling/rebasing first).
 
 ## Edge cases
 
@@ -223,3 +269,8 @@ pulling/rebasing first).
 - **Version file mismatch discovered mid-flow** (someone else edited a
   manifest between Step 3 and Step 7) — the apply script will refuse and
   say why; re-detect rather than overriding it.
+- **GitHub CLI missing or unauthenticated** — stop before writing anything and
+  ask the user to install `gh` or complete `gh auth login`. Skip GitHub Release
+  creation only when the user explicitly asks for a tag-only release.
+- **GitHub Release already exists** — report its URL and stop; do not edit or
+  replace it without a separate explicit request.
