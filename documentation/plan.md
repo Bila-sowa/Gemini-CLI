@@ -415,6 +415,7 @@ jobs:
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           python-version: ${{ matrix.python-version }}
+          ignore-nothing-to-cache: true
       - name: Install dependencies
         run: uv sync --all-extras --locked
       - name: Show Python version
@@ -431,8 +432,10 @@ jobs:
 
 `python-version` is passed through `setup-uv` because the repository pins
 `.python-version` to 3.12; without that input every matrix job would silently
-run the pinned version. Actions are pinned to commit SHAs, and the workflow
-runs on every branch push while excluding tag pushes.
+run the pinned version. `ignore-nothing-to-cache` prevents the post-job cache
+cleanup from failing when `setup-uv` has no dependency cache to save. Actions
+are pinned to commit SHAs, and the workflow runs on every branch push while
+excluding tag pushes.
 
 ### 2.9 Acceptance criteria
 
