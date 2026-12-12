@@ -16,10 +16,10 @@
 </div>
 
 > [!NOTE]
-> **Project status:** The core agent runtime and terminal UI are implemented
-> (phases 0–8). MCP and RAG are planned, and the package is not yet published
-> on PyPI. The screenshots below are interface concepts; visuals and commands
-> may change as implementation progresses.
+> **Project status:** The core agent runtime, terminal UI, and MCP integration
+> are implemented (phases 0–9). RAG is planned, and the package is not yet
+> published on PyPI. The screenshots below are interface concepts; visuals and
+> commands may change as implementation progresses.
 
 ## About
 
@@ -123,6 +123,14 @@ uv run gemini-cli-py providers list
 uv run gemini-cli-py providers detect --api-key "sk-or-…"
 ```
 
+Configure an MCP server:
+
+```bash
+uv run gemini-cli-py mcp add filesystem --command npx \
+  --arg -y --arg @modelcontextprotocol/server-filesystem
+uv run gemini-cli-py mcp list --probe
+```
+
 Copy `.env.example` to `.env` for local configuration, and
 `GEMINI.md.example` to `GEMINI.md` for project-specific instructions.
 
@@ -155,8 +163,10 @@ gemini-cli-py chat
   discovery with provider metadata, thinking levels, retries, and usage
   accounting.
 - **Safe, extensible tools.** Validated filesystem, shell, web, and code-search
-  tools with fail-closed approvals and a subprocess or Docker sandbox; MCP is
-  planned.
+  tools with fail-closed approvals and a subprocess or Docker sandbox.
+- **MCP interoperability.** Tools from configured stdio, SSE, and Streamable
+  HTTP servers join the same registry, validation, approval, timeout, and result
+  pipeline.
 - **Project-aware.** Typed settings, `GEMINI.md`/`AGENTS.md` context, assistant
   roles, slash commands, and persisted model/theme choices.
 
@@ -214,7 +224,7 @@ experience. Visuals and commands may change as implementation progresses.
 | Terminal UI             | Textual                                 |
 | Validation and settings | Pydantic and Pydantic Settings          |
 | Prompt templates        | Jinja                                   |
-| Tool interoperability   | MCP over stdio and SSE (planned)        |
+| Tool interoperability   | MCP over stdio, SSE, and Streamable HTTP |
 | Isolation               | Docker or a resource-limited subprocess |
 | Credential storage      | Operating system keyring                |
 | Packaging               | `pyproject.toml` and `uv`               |
@@ -227,6 +237,8 @@ experience. Visuals and commands may change as implementation progresses.
 - [Development](./documentation/development.md) — setup, quality gates, and CI.
 - [Tools and sandbox](./documentation/tools.md) — tool contract and built-in
   tool behavior.
+- [MCP](./documentation/mcp.md) — server configuration, transports, commands,
+  approval, and security.
 - [Implementation plan](./documentation/plan.md) — historical phase plan.
 
 ## License

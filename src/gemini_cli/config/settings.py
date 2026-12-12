@@ -24,6 +24,11 @@ from gemini_cli.config.defaults import (
     DEFAULT_MAX_HISTORY_TURNS,
     DEFAULT_MAX_INPUT_CHARS,
     DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
+    DEFAULT_MCP_ENABLED,
+    DEFAULT_MCP_MAX_OUTPUT_BYTES,
+    DEFAULT_MCP_MAX_TOOLS_PER_SERVER,
+    DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS,
     DEFAULT_MODEL,
     DEFAULT_REQUEST_TIMEOUT_MS,
     DEFAULT_RETRY_ATTEMPTS,
@@ -44,7 +49,7 @@ logger = logging.getLogger(__name__)
 # may come from anywhere. They may tune behavior, but must not widen filesystem
 # access or inject credentials.
 PROJECT_CONFIG_BLOCKED_FIELDS: frozenset[str] = frozenset(
-    {"api_key", "allowed_roots", "base_url"}
+    {"api_key", "allowed_roots", "base_url", "mcp_config_path"}
 )
 
 
@@ -136,6 +141,35 @@ class Settings(BaseSettings):
 
     # --- Terminal theme ---
     theme: str = Field(default=DEFAULT_THEME_NAME)
+
+    # --- Model Context Protocol ---
+    mcp_enabled: bool = Field(default=DEFAULT_MCP_ENABLED)
+    mcp_config_path: str = Field(
+        default="",
+        description=(
+            "Optional MCP server configuration path. Empty means "
+            "~/.gemini-cli/mcp.toml."
+        ),
+    )
+    mcp_call_timeout_seconds: int = Field(
+        default=DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
+        gt=0,
+        le=600,
+    )
+    mcp_startup_timeout_seconds: int = Field(
+        default=DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS,
+        gt=0,
+        le=120,
+    )
+    mcp_max_output_bytes: int = Field(
+        default=DEFAULT_MCP_MAX_OUTPUT_BYTES,
+        gt=0,
+    )
+    mcp_max_tools_per_server: int = Field(
+        default=DEFAULT_MCP_MAX_TOOLS_PER_SERVER,
+        ge=1,
+        le=10_000,
+    )
 
     # --- Telemetry ---
     telemetry_enabled: bool = Field(default=DEFAULT_TELEMETRY_ENABLED)

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from gemini_cli import __version__
 from gemini_cli.auth import AuthenticationError, CredentialStoreError
-from gemini_cli.cli.commands import auth, chat, config, providers, run
+from gemini_cli.cli.commands import auth, chat, config, mcp, providers, run
 from gemini_cli.config import Settings
 from gemini_cli.llm import UnknownModelError
 from gemini_cli.llm.prompts import PromptError
@@ -46,6 +46,16 @@ providers_app = typer.Typer(
 providers_app.command("list")(providers.list_providers_command)
 providers_app.command("detect")(providers.detect)
 app.add_typer(providers_app, name="providers")
+
+mcp_app = typer.Typer(
+    help="MCP server commands.",
+    no_args_is_help=True,
+)
+mcp_app.command("list")(mcp.list_servers)
+mcp_app.command("add")(mcp.add_server)
+mcp_app.command("remove")(mcp.remove_server)
+mcp_app.command("test")(mcp.test_server)
+app.add_typer(mcp_app, name="mcp")
 
 
 def version_callback(value: bool) -> None:

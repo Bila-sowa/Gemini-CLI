@@ -2125,6 +2125,7 @@ from pydantic import BaseModel, field_validator
 class TransportType(str, Enum):
     STDIO = "stdio"
     SSE = "sse"
+    STREAMABLE_HTTP = "streamable-http"
 
 
 class McpServerConfig(BaseModel):
@@ -2133,7 +2134,7 @@ class McpServerConfig(BaseModel):
     transport: TransportType
     command: str | None = None       # For stdio transport.
     args: list[str] = []             # For stdio transport.
-    url: str | None = None           # For SSE transport.
+    url: str | None = None           # For SSE or Streamable HTTP transport.
     env: dict[str, str] = {}
     enabled: bool = True
 
@@ -2163,6 +2164,16 @@ class McpClient:
     async def call_tool(self, name: str, arguments: dict) -> ToolResult: ...
 ```
 
+The implementation uses the official `mcp` Python SDK (`mcp>=2.3`) over stdio,
+SSE, and Streamable HTTP (with `http` accepted as a transport alias), with
+bounded startup and call timeouts, paginated tool discovery, and safe mapping of
+text, image, audio, resource-link, and embedded-resource blocks.
+
+Server declarations are stored in the user-owned `~/.gemini-cli/mcp.toml` by
+default. Project configuration cannot define MCP servers, because a stdio
+declaration launches an arbitrary command. `GEMINI_MCP_CONFIG_PATH` can select
+another user-controlled file.
+
 ### 11.3 Tool discovery — `src/gemini_cli/mcp/discovery.py`
 
 ```python
@@ -2188,10 +2199,13 @@ class McpDiscovery:
 
 ### 11.4 MCP tool adapter
 
-Create `McpToolAdapter(BaseTool)` that wraps an MCP tool definition and
-delegates `execute()` to `McpClient.call_tool()`. This ensures MCP tools go
-through the same validation, approval, timeout, and result-handling pipeline
-as built-in tools.
+Create `McpToolAdapter(BaseTool)` in `src/gemini_cli/mcp/adapter.py` that wraps
+an MCP tool definition and delegates `execute()` to `McpClient.call_tool()`.
+`src/gemini_cli/mcp/schema.py` converts the MCP `inputSchema` into a Pydantic
+parameter model. This ensures MCP tools go through the same validation,
+approval, timeout, and result-handling pipeline as built-in tools. Server-level
+`risk_level` overrides and MCP `readOnlyHint`/`destructiveHint` annotations map
+to the existing `RiskLevel` policy.
 
 ### 11.5 Production polish
 
@@ -2199,32 +2213,39 @@ as built-in tools.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | End-to-end tests     | `tests/e2e/` — test the full CLI with a real (or mocked) Gemini API call, tool execution, and output verification. Mark as `@pytest.mark.integration`. |
 | Error handling audit | Review every `except` block. Ensure no bare `except:`, no swallowed exceptions, and structured error reporting.                                        |
-| Dependency audit     | Run `uv pip audit` or equivalent. Check for known vulnerabilities.                                                                                     |
-| Documentation        | `documentation/tools.md` — document every built-in tool, its parameters, and expected behavior.                                                        |
+| Dependency audit     | Run `uvx pip-audit` in CI. Check for known vulnerabilities.                                                                                            |
+| Documentation        | `documentation/tools.md` documents built-in tools; `documentation/mcp.md` documents MCP servers, transports, commands, approval, and security.          |
 | `py.typed` marker    | Add `src/gemini_cli/py.typed` for PEP 561 compliance.                                                                                                  |
 | Package metadata     | Verify `pyproject.toml` classifiers, URLs, and author metadata.                                                                                        |
-| Release workflow     | `.github/workflows/release.yml` — build and publish to PyPI on tag push.                                                                               |
+| Release workflow     | `.github/workflows/release.yml` — build and publish to PyPI when `main` receives a new project version.                                                 |
 
 ### 11.6 Tests — `tests/unit/mcp/`
 
 | Test file               | What it validates                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------- |
 | `test_server_config.py` | Valid stdio config, valid SSE config, missing command for stdio raises, missing URL for SSE raises. |
-| `test_client.py`        | Connect/disconnect lifecycle with mocked transport, tool listing, tool call delegation.             |
+| `test_client.py`        | Connect/disconnect lifecycle with mocked and in-process transports, listing, calls, timeouts.       |
+| `test_adapter.py`       | Schema-to-Pydantic conversion, original schema export, risk mapping, name sanitization.            |
 | `test_discovery.py`     | Tools are registered, naming conflicts are resolved with prefix, disabled servers are skipped.      |
+
+Integration coverage also includes `tests/integration/test_mcp_agent.py` (agent
+loop over an in-process MCP transport), `tests/integration/test_mcp_stdio.py`
+(real stdio process lifecycle), `tests/integration/test_mcp_streamable_http.py`
+(real local Streamable HTTP session), and `tests/e2e/test_run_with_mcp.py`
+(one-shot CLI run).
 
 ### 11.7 Acceptance criteria
 
-- [ ] MCP server configuration validates correctly for both transports.
-- [ ] MCP tools appear in `ToolRegistry` alongside built-in tools.
-- [ ] MCP tools go through the same approval flow as built-in tools.
-- [ ] Naming conflicts are resolved without silent overwrites.
-- [ ] `gemini-cli-py mcp list` shows configured servers.
-- [ ] `gemini-cli-py mcp add` adds a new server configuration.
-- [ ] All existing tests continue to pass.
-- [ ] `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`
+- [x] MCP server configuration validates correctly for all supported transports.
+- [x] MCP tools appear in `ToolRegistry` alongside built-in tools.
+- [x] MCP tools go through the same approval flow as built-in tools.
+- [x] Naming conflicts are resolved without silent overwrites.
+- [x] `gemini-cli-py mcp list` shows configured servers.
+- [x] `gemini-cli-py mcp add` adds a new server configuration.
+- [x] All existing tests continue to pass.
+- [x] `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`
       all pass.
-- [ ] `uv run pytest --cov` reports ≥80% coverage on `src/gemini_cli/`.
+- [x] `uv run pytest --cov` reports ≥80% coverage on `src/gemini_cli/`.
 
 ---
 

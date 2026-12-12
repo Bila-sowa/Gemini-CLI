@@ -18,8 +18,9 @@ from gemini_cli.config.defaults import PROJECT_CONFIG_FILE_NAME
 from gemini_cli.config.settings import global_config_path
 
 _ERROR_COLOR = typer.colors.RED
-_BLOCKED_FIELDS = frozenset({"api_key", "allowed_roots", "base_url"})
-_BOOL_FIELDS = frozenset({"telemetry_enabled"})
+_BLOCKED_FIELDS = frozenset({"api_key", "allowed_roots", "base_url", "mcp_config_path"})
+_GLOBAL_ONLY_FIELDS = frozenset({"base_url", "mcp_config_path"})
+_BOOL_FIELDS = frozenset({"mcp_enabled", "telemetry_enabled"})
 _INT_FIELDS = frozenset(
     {
         "max_agent_iterations",
@@ -27,6 +28,10 @@ _INT_FIELDS = frozenset(
         "max_history_turns",
         "max_input_chars",
         "max_output_tokens",
+        "mcp_call_timeout_seconds",
+        "mcp_max_output_bytes",
+        "mcp_max_tools_per_server",
+        "mcp_startup_timeout_seconds",
         "request_timeout_ms",
         "retry_attempts",
         "shell_max_output_bytes",
@@ -68,7 +73,7 @@ def set_value(
     ),
 ) -> None:
     """Write one setting to the project or global configuration."""
-    if key in _BLOCKED_FIELDS and not (key == "base_url" and global_):
+    if key in _BLOCKED_FIELDS and not (key in _GLOBAL_ONLY_FIELDS and global_):
         hint = (
             "Use the environment or the keyring."
             if key == "api_key"

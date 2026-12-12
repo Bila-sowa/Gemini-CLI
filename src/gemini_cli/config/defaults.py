@@ -72,7 +72,15 @@ DEFAULT_THINKING_LEVEL: str = AUTO_THINKING_LEVEL
 DEFAULT_THEME_NAME: str = "dark"
 AVAILABLE_THEMES: tuple[str, ...] = ("dark", "light")
 
+# Model Context Protocol
+DEFAULT_MCP_ENABLED: bool = True
+DEFAULT_MCP_CALL_TIMEOUT_SECONDS: int = 30
+DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS: int = 10
+DEFAULT_MCP_MAX_OUTPUT_BYTES: int = 524_288  # 512 KB
+DEFAULT_MCP_MAX_TOOLS_PER_SERVER: int = 200
+
 # Config file paths
 GLOBAL_CONFIG_DIR_NAME: str = ".gemini-cli"
 GLOBAL_CONFIG_FILE_NAME: str = "config.toml"
+GLOBAL_MCP_CONFIG_FILE_NAME: str = "mcp.toml"
 PROJECT_CONFIG_FILE_NAME: str = ".gemini-cli.toml"
