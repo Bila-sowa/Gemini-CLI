@@ -252,8 +252,9 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
         captured["approval"] = approval_callback
         return FakeRuntime()
 
-    async def fake_repl(runtime: object) -> None:
+    async def fake_repl(runtime: object, **kwargs: object) -> None:
         called.append(runtime)
+        captured["repl_approval"] = kwargs.get("approval_callback")
 
     monkeypatch.setattr(
         "gemini_cli.cli.commands.chat.build_runtime",
@@ -263,6 +264,10 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "gemini_cli.cli.commands.chat._use_tui",
         lambda _no_tui: False,
+    )
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.chat._interactive_terminal",
+        lambda: True,
     )
 
     result = runner.invoke(
@@ -285,6 +290,45 @@ def test_chat_wires_runtime_and_repl(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["role"] == "code"
     assert captured["thinking"] == "high"
     assert isinstance(captured["approval"], ConsoleApprovalCallback)
+    assert captured["repl_approval"] is captured["approval"]
+
+
+def test_chat_noninteractive_line_mode_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeRuntime:
+        async def close(self) -> None:
+            return None
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        approval_callback: object = None,
+        **_kwargs: object,
+    ) -> FakeRuntime:
+        del settings
+        captured["approval"] = approval_callback
+        return FakeRuntime()
+
+    async def fake_repl(runtime: object, **kwargs: object) -> None:
+        del runtime
+        captured["repl_approval"] = kwargs.get("approval_callback")
+
+    monkeypatch.setattr("gemini_cli.cli.commands.chat.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.commands.chat.run_repl", fake_repl)
+    monkeypatch.setattr("gemini_cli.cli.commands.chat._use_tui", lambda _no_tui: False)
+    monkeypatch.setattr(
+        "gemini_cli.cli.commands.chat._interactive_terminal",
+        lambda: False,
+    )
+
+    result = runner.invoke(app, ["chat"])
+
+    assert result.exit_code == 0
+    assert captured["approval"] is None
+    assert captured["repl_approval"] is None
 
 
 def test_chat_reports_authentication_error(
@@ -687,7 +731,7 @@ def test_chat_uses_tui_when_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
         del kwargs
         tui_calls.append(runtime)
 
-    async def fake_repl(runtime: object) -> None:
+    async def fake_repl(runtime: object, **_kwargs: object) -> None:
         repl_calls.append(runtime)
 
     monkeypatch.setattr("gemini_cli.cli.commands.chat.build_runtime", fake_build)
@@ -719,7 +763,7 @@ def test_chat_no_tui_flag_forces_line_mode(
         del settings, kwargs
         return FakeRuntime()
 
-    async def fake_repl(runtime: object) -> None:
+    async def fake_repl(runtime: object, **_kwargs: object) -> None:
         del runtime
 
     def fake_use_tui(no_tui: bool) -> bool:

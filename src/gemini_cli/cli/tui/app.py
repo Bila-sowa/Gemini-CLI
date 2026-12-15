@@ -9,8 +9,6 @@ calls open a modal confirmation screen.
 from __future__ import annotations
 
 import asyncio
-import os
-from pathlib import Path
 from typing import ClassVar, Literal
 
 from textual import events
@@ -19,27 +17,29 @@ from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.widgets import Input
 
-from gemini_cli.auth import AuthenticationError, CredentialStoreError
-from gemini_cli.auth.credentials_store import delete_api_key
 from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
-    parse_model_argument,
-    parse_role_argument,
     parse_theme_argument,
-    parse_thinking_argument,
 )
-from gemini_cli.cli.notices import role_weights_notice
-from gemini_cli.cli.runtime import CliRuntime, build_runtime
+from gemini_cli.cli.notices import role_weights_notice, thinking_unavailable_notice
+from gemini_cli.cli.runtime import CliRuntime
+from gemini_cli.cli.session_controller import (
+    ChoicePrompt,
+    ChoiceProvider,
+    SessionController,
+    persist_env_choice,
+)
+from gemini_cli.cli.session_options import (
+    MenuOption,
+    theme_options,
+)
 from gemini_cli.cli.slash_commands import (
     CommandAction,
     CommandProblem,
     format_command_problem,
     format_unexpected_argument,
     parse_slash_command,
-    render_command_help,
-    render_help,
     resolve_command,
-    resolve_command_name,
 )
 from gemini_cli.cli.tui.activity import AgentMessageView
 from gemini_cli.cli.tui.clipboard import (
@@ -47,15 +47,6 @@ from gemini_cli.cli.tui.clipboard import (
     copy_with_feedback,
 )
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
-from gemini_cli.cli.tui.repl import (
-    AUTH_OPTIONS,
-    discovery_summary,
-    model_options,
-    provider_label,
-    role_options,
-    theme_options,
-    thinking_options,
-)
 from gemini_cli.cli.tui.themes import (
     DEFAULT_THEME,
     THEMES,
@@ -73,20 +64,12 @@ from gemini_cli.cli.tui.widgets import (
     StatusBar,
     WaitingIndicator,
 )
-from gemini_cli.cli.waiting import WAITING_SHOW_DELAY, ModelWaitTracker
-from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
-from gemini_cli.config.env_file import EnvFileError, set_env_value
+from gemini_cli.cli.turn import TurnRunner
+from gemini_cli.cli.waiting import WAITING_SHOW_DELAY
+from gemini_cli.core.context_tracker import ContextWindowStatus
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEventType
-from gemini_cli.llm import (
-    LLMError,
-    ToolCallRequest,
-    UnknownModelError,
-    is_model_supported,
-    supports_thinking_level,
-    thinking_display,
-)
-from gemini_cli.llm.prompts import PromptError
+from gemini_cli.llm import ToolCallRequest, thinking_display
 from gemini_cli.sandbox.approval import ApprovalDecision
 
 DEFAULT_PROMPT_PLACEHOLDER = "Take your task"
@@ -94,6 +77,18 @@ STOP_PROMPT_PLACEHOLDER = "Gemini is responding — press Esc to stop"
 TOOLS_PROMPT_PLACEHOLDER = "Running tools — press Esc to stop after they finish"
 STOPPING_PROMPT_PLACEHOLDER = "Stopping…"
 STOPPING_TOOLS_PROMPT_PLACEHOLDER = "Stopping after the current tool finishes…"
+
+
+class _TuiChoiceProvider(ChoiceProvider):
+    """Route shared selection requests into a Textual modal screen."""
+
+    def __init__(self, app: GeminiApp) -> None:
+        self._app = app
+
+    async def choose(self, prompt: ChoicePrompt) -> MenuOption | None:
+        return await self._app.push_screen_wait(
+            MenuScreen(prompt.options, prompt.title, self._app._theme)
+        )
 
 
 class GeminiApp(App[None]):
@@ -215,18 +210,27 @@ class GeminiApp(App[None]):
         waiting_delay: float = WAITING_SHOW_DELAY,
     ) -> None:
         super().__init__()
-        self.runtime = runtime
+        self._controller = SessionController(
+            runtime,
+            approval_callback=bridge,
+        )
         self._bridge = bridge
         self._theme = theme
         self._waiting_delay = waiting_delay
         self._turn_active = False
-        self._model_active = False
-        self._stop_requested = False
+        self._turn_runner: TurnRunner | None = None
         self.transcript: list[str] = []
-        self.session = Session(
-            model=runtime.settings.model,
-            role=runtime.settings.role,
-        )
+        self._chooser = _TuiChoiceProvider(self)
+
+    @property
+    def runtime(self) -> CliRuntime:
+        """Return the active runtime, including after a rebuild."""
+        return self._controller.runtime
+
+    @property
+    def session(self) -> Session:
+        """Return the active conversation owned by the controller."""
+        return self._controller.session
 
     def compose(self) -> ComposeResult:
         yield Logo()
@@ -286,6 +290,10 @@ class GeminiApp(App[None]):
             group="clipboard",
         )
 
+    async def close_runtime(self) -> None:
+        """Release the runtime currently owned by the application."""
+        await self._controller.close()
+
     async def request_approval(
         self,
         action_description: str,
@@ -299,6 +307,7 @@ class GeminiApp(App[None]):
                 risk_level,
                 details,
                 theme=self._theme,
+                stop_callback=self._request_stop,
             )
         )
 
@@ -317,237 +326,44 @@ class GeminiApp(App[None]):
             self._write_info(unexpected)
             return
 
-        match spec.action:
-            case CommandAction.EXIT:
-                self.exit()
-            case CommandAction.HELP:
-                if resolution.argument:
-                    help_resolution = resolve_command_name(resolution.argument)
-                    if isinstance(help_resolution, CommandProblem):
-                        self._write_info(format_command_problem(help_resolution))
-                    else:
-                        self._write_info(
-                            render_command_help(help_resolution.spec).rstrip()
-                        )
-                else:
-                    self._write_info(render_help().rstrip())
-            case CommandAction.CLEAR:
-                self.query_one("#conversation", VerticalScroll).remove_children()
-                self.session = Session(
-                    model=self.runtime.settings.model,
-                    role=self.runtime.settings.role,
-                )
-                self.runtime.context_window.reset()
-                self._refresh_status()
-                self._write_info("Conversation cleared.")
-            case CommandAction.ROLE:
-                if resolution.argument:
-                    await self._apply_role_argument(resolution.argument)
-                else:
-                    selected = await self.push_screen_wait(
-                        MenuScreen(role_options(), "Roles:", self._theme)
-                    )
-                    if selected is not None and await self._rebuild(
-                        role=selected.value
-                    ):
-                        self._persist_env("GEMINI_ROLE", selected.value)
-                        self._warn_if_role_weights_inactive()
-            case CommandAction.THINKING:
-                if resolution.argument:
-                    await self._apply_thinking_argument(resolution.argument)
-                else:
-                    if (
-                        thinking_display(
-                            self.runtime.settings.model,
-                            self.runtime.settings.thinking_level,
-                        )
-                        == "n/a"
-                    ):
-                        self._write_info(
-                            "Current model does not support thinking levels; "
-                            "the choice will be saved for supported models."
-                        )
-                    selected = await self.push_screen_wait(
-                        MenuScreen(
-                            thinking_options(),
-                            "Thinking level:",
-                            self._theme,
-                        )
-                    )
-                    if selected is not None:
-                        await self._set_thinking(selected.value)
-            case CommandAction.MODEL:
-                if resolution.argument:
-                    await self._apply_model_argument(resolution.argument)
-                else:
-                    await self._discover_models()
-                    selected = await self.push_screen_wait(
-                        MenuScreen(
-                            model_options(self.runtime.settings.model),
-                            f"Models ({provider_label(self.runtime)}):",
-                            self._theme,
-                        )
-                    )
-                    if selected is not None and await self._rebuild(
-                        model=selected.value
-                    ):
-                        self._persist_env("GEMINI_MODEL", selected.value)
-                        self._warn_if_thinking_unavailable()
-                        self._warn_if_role_weights_inactive()
-            case CommandAction.AUTH:
-                selected = await self.push_screen_wait(
-                    MenuScreen(AUTH_OPTIONS, "Authentication methods:", self._theme)
-                )
-                if selected is None:
-                    return
-                if selected.value == "api_key":
-                    self._write_info("Run 'gemini-cli-py login' to store an API key.")
-                else:
-                    self._write_info("Google OAuth is not available yet.")
-            case CommandAction.RESET:
-                try:
-                    delete_api_key()
-                except CredentialStoreError as exc:
-                    self._write_info(f"Error: {exc}")
-                else:
-                    self._write_info(
-                        "Stored API key removed. Run 'gemini-cli-py login' again."
-                    )
-            case CommandAction.CONTEXT:
-                self._toggle_context()
-            case CommandAction.THEME:
-                if resolution.argument:
-                    await self._apply_theme_argument(resolution.argument)
-                else:
-                    selected = await self.push_screen_wait(
-                        MenuScreen(theme_options(), "Themes:", self._theme)
-                    )
-                    if selected is not None:
-                        await self._set_theme(selected.value)
-
-    async def _rebuild(
-        self,
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        try:
-            replacement = await build_runtime(
-                self.runtime.settings,
-                model=model,
-                role=role,
-                thinking=thinking,
-                approval_callback=self._bridge,
-            )
-        except (
-            AuthenticationError,
-            CredentialStoreError,
-            UnknownModelError,
-            PromptError,
-        ) as exc:
-            self._write_info(f"Error: {exc}")
-            return False
-
-        await self.runtime.close()
-        self.runtime = replacement
-        self.session.model = replacement.settings.model
-        self.session.role = replacement.settings.role
-        self._refresh_status()
-        return True
-
-    async def _discover_models(self) -> None:
-        """Refresh the model menu from the configured endpoint, non-fatally."""
-        try:
-            discovered = await self.runtime.client.list_available_models()
-        except LLMError as exc:
-            self._write_info(
-                f"Could not discover models from "
-                f"{self.runtime.settings.base_url}: {exc}"
-            )
-            return
-        self._write_info(discovery_summary(self.runtime, len(discovered)))
-        current = self.runtime.settings.model
-        if not is_model_supported(current):
-            self._write_info(
-                f"Note: {current} is not offered by {self.runtime.settings.base_url}."
-            )
-
-    async def _apply_model_argument(self, raw: str) -> None:
-        """Apply a model supplied directly on the command line."""
-        try:
-            value = parse_model_argument(raw)
-        except CommandArgumentError as exc:
-            self._write_info(f"Error: {exc}")
+        if spec.action is CommandAction.THEME:
+            await self._handle_theme(resolution.argument)
             return
 
-        if value == self.runtime.settings.model:
-            self._write_info("Model unchanged.")
+        result = await self._controller.execute(
+            resolution,
+            chooser=self._chooser,
+            fullscreen=True,
+        )
+        if result.session_cleared:
+            self.query_one("#conversation", VerticalScroll).remove_children()
+        for notice in result.messages:
+            self._write_info(notice)
+        if result.context_status is not None:
+            self._toggle_context(result.context_status)
+        if result.session_cleared or result.runtime_changed:
+            self._refresh_status()
+        if result.exit_requested:
+            self.exit()
+
+    async def _handle_theme(self, argument: str) -> None:
+        if argument:
+            await self._apply_theme_argument(argument)
             return
-
-        if await self._rebuild(model=value):
-            self._persist_env("GEMINI_MODEL", value)
-            self._write_info(f"Model: {value}")
-            self._warn_if_thinking_unavailable()
-            self._warn_if_role_weights_inactive()
-
-    async def _apply_role_argument(self, raw: str) -> None:
-        """Apply a role supplied directly on the command line."""
-        try:
-            value = parse_role_argument(raw)
-        except CommandArgumentError as exc:
-            self._write_info(f"Error: {exc}")
-            return
-
-        if value == self.runtime.settings.role:
-            self._write_info("Role unchanged.")
-            return
-
-        if await self._rebuild(role=value):
-            self._persist_env("GEMINI_ROLE", value)
-            self._write_info(f"Role: {value}")
-            self._warn_if_role_weights_inactive()
-
-    async def _apply_thinking_argument(self, raw: str) -> None:
-        """Apply a thinking level supplied directly on the command line."""
-        try:
-            value = parse_thinking_argument(raw)
-        except CommandArgumentError as exc:
-            self._write_info(f"Error: {exc}")
-            return
-        await self._set_thinking(value)
-
-    async def _set_thinking(self, value: str) -> None:
-        """Rebuild with a thinking level and persist it for future sessions."""
-        if value == self.runtime.settings.thinking_level:
-            self._write_info("Thinking level unchanged.")
-            return
-
-        if await self._rebuild(thinking=value):
-            self._persist_env("GEMINI_THINKING_LEVEL", value)
-            display = thinking_display(
-                self.runtime.settings.model,
-                self.runtime.settings.thinking_level,
-            )
-            self._write_info(f"Thinking: {display}")
-            self._warn_if_thinking_unavailable()
+        selected = await self.push_screen_wait(
+            MenuScreen(theme_options(), "Themes:", self._theme)
+        )
+        if selected is not None:
+            await self._set_theme(selected.value)
 
     def _warn_if_thinking_unavailable(self) -> None:
         """Explain why the active thinking level has no effect."""
-        model = self.runtime.settings.model
-        level = self.runtime.settings.thinking_level
-        if level == AUTO_THINKING_LEVEL or supports_thinking_level(model, level):
-            return
-        if not supports_thinking_level(model):
-            self._write_info(
-                f"Model {model} does not support thinking levels; "
-                "the setting is saved but has no effect."
-            )
-        else:
-            self._write_info(
-                f"Thinking level '{level}' is not supported by model {model}; "
-                "the setting is saved but has no effect."
-            )
+        notice = thinking_unavailable_notice(
+            self.runtime.settings.model,
+            self.runtime.settings.thinking_level,
+        )
+        if notice is not None:
+            self._write_info(notice)
 
     def _warn_if_role_weights_inactive(self) -> None:
         """Explain why the current model does not apply the role weights."""
@@ -567,27 +383,10 @@ class GeminiApp(App[None]):
             return
         await self._set_theme(value)
 
-    def _persist_env(self, key: str, value: str) -> None:
-        """Save a model, role, thinking, or theme choice in ``.env``."""
-        path = Path.cwd() / ".env"
-        try:
-            set_env_value(path, key, value)
-        except (EnvFileError, OSError) as exc:
-            self._write_info(f"Could not save {key} to {path}: {exc}")
-            return
-
-        self._write_info(f"Saved {key} to {path} for future sessions.")
-        if os.environ.get(key):
-            self._write_info(
-                f"{key} is also set in the environment; that value takes precedence."
-            )
-
     async def _run_turn(self, message: str) -> None:
         prompt = self.query_one("#prompt", Input)
         prompt.disabled = True
         self._turn_active = True
-        self._model_active = True
-        self._stop_requested = False
         prompt.placeholder = STOP_PROMPT_PLACEHOLDER
         conversation = self.query_one("#conversation", VerticalScroll)
         view = AgentMessageView(
@@ -595,14 +394,24 @@ class GeminiApp(App[None]):
             self._theme.assistant_color,
             theme=self._theme,
         )
-        await conversation.mount(view)
         indicator = WaitingIndicator(self._theme, show_delay=self._waiting_delay)
-        tracker = ModelWaitTracker()
+
+        def cancel_turn() -> None:
+            self.workers.cancel_group(self, "agent")
+
+        runner = TurnRunner(
+            self.runtime.agent,
+            self.session,
+            message,
+            cancel=cancel_turn,
+        )
+        self._turn_runner = runner
         stopped = False
         try:
+            await conversation.mount(view)
             await conversation.mount(indicator)
             indicator.show()
-            async for event in self.runtime.agent.run(self.session, message):
+            async for event in runner.events():
                 # Clear the spinner before rendering anything so streamed text
                 # is never interleaved with terminal animation.
                 indicator.hide()
@@ -625,26 +434,17 @@ class GeminiApp(App[None]):
                     )
                     await view.start_tool(call, event.metadata)
                     self._scroll_to_end()
-                    self._model_active = False
-                    if not self._stop_requested:
+                    if not runner.stop_requested:
                         prompt.placeholder = TOOLS_PROMPT_PLACEHOLDER
                 elif event.event_type is AgentEventType.TOOL_CALL_END:
                     view.finish_tool(event.data, event.metadata)
                     self._scroll_to_end()
 
-                waiting = tracker.on_event(event.event_type)
-                if waiting:
-                    self._model_active = True
-                    if (
-                        event.event_type is AgentEventType.TOOL_CALL_END
-                        and self._stop_requested
-                    ):
-                        self.workers.cancel_group(self, "agent")
-                    else:
-                        prompt.placeholder = STOP_PROMPT_PLACEHOLDER
-                        indicator.show()
+                if runner.waiting:
+                    prompt.placeholder = STOP_PROMPT_PLACEHOLDER
+                    indicator.show()
         except asyncio.CancelledError:
-            stopped = True
+            stopped = runner.stopped or runner.stop_requested
             raise
         finally:
             if stopped:
@@ -654,8 +454,7 @@ class GeminiApp(App[None]):
             if indicator.is_mounted:
                 await indicator.remove()
             self._turn_active = False
-            self._model_active = False
-            self._stop_requested = False
+            self._turn_runner = None
             prompt.placeholder = DEFAULT_PROMPT_PLACEHOLDER
             prompt.disabled = False
             prompt.focus()
@@ -669,7 +468,8 @@ class GeminiApp(App[None]):
         self._theme = get_theme(name)
         self._apply_theme()
         await self._refresh_messages()
-        self._persist_env("GEMINI_THEME", self._theme.name)
+        for notice in persist_env_choice("GEMINI_THEME", self._theme.name):
+            self._write_info(notice)
         self._write_info(f"Theme: {self._theme.name}")
 
     def _apply_theme(self) -> None:
@@ -772,12 +572,12 @@ class GeminiApp(App[None]):
         for info_view in self.query(MessageView):
             info_view.apply_theme(self._theme.muted)
 
-    def _toggle_context(self) -> None:
+    def _toggle_context(self, status: ContextWindowStatus | None = None) -> None:
         panel = self.query_one(ContextPanel)
         panel.display = not panel.display
         if panel.display:
             panel.update_context(
-                self.runtime.context_window.status(),
+                status or self.runtime.context_window.status(),
                 self.runtime.settings.model,
                 self._theme,
             )
@@ -791,15 +591,15 @@ class GeminiApp(App[None]):
             self.action_hide_context()
 
     def _request_stop(self) -> None:
-        if self._stop_requested:
+        runner = self._turn_runner
+        if runner is None or runner.stop_requested:
             return
-        self._stop_requested = True
         prompt = self.query_one("#prompt", Input)
-        if self._model_active:
-            prompt.placeholder = STOPPING_PROMPT_PLACEHOLDER
-            self.workers.cancel_group(self, "agent")
-        else:
+        if runner.tools_active:
             prompt.placeholder = STOPPING_TOOLS_PROMPT_PLACEHOLDER
+        else:
+            prompt.placeholder = STOPPING_PROMPT_PLACEHOLDER
+        runner.request_stop()
 
     def action_hide_context(self) -> None:
         self.query_one(ContextPanel).display = False
@@ -842,7 +642,10 @@ async def run_tui(
     app = GeminiApp(runtime, bridge=bridge, theme=selected_theme)
     if bridge is not None:
         bridge.attach(app)
-    await app.run_async()
+    try:
+        await app.run_async()
+    finally:
+        await app.close_runtime()
 
 
 __all__ = ["GeminiApp", "TuiApprovalBridge", "run_tui"]

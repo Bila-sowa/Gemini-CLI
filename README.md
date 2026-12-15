@@ -156,6 +156,17 @@ Both `chat` and `run` accept `--model`, `--role`, and `--thinking` overrides.
 Inside interactive chat, `/help` lists the available commands, including
 `/model`, `/role`, `/thinking`, `/context`, `/theme`, `/clear`, and `/exit`.
 
+The full-screen TUI and `chat --no-tui` share the same session commands.
+Without a TUI, `/model`, `/role`, and `/thinking` open numbered text choices on
+an interactive terminal, and accept explicit arguments in every mode;
+`/context` prints a plain-text snapshot and `/auth` lists the available
+methods. Line mode streams only the assistant's answer text; thinking and
+tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
+current turn without ending the session. `/theme` is available only in the
+full-screen UI. Non-interactive input never waits for a menu or approval
+prompt: sensitive tools fail closed, while errors and diagnostics go to
+`stderr` instead of contaminating the assistant's `stdout`.
+
 Inspect configuration and providers:
 
 ```bash
@@ -181,8 +192,10 @@ with `uv run` when using the local checkout.
 ## Highlights
 
 - **One agent, multiple interfaces.** A full-screen Textual TUI, a plain line
-  REPL, and one-shot `run` share the same agent runtime. Non-interactive runs
-  fail closed when a tool needs approval.
+  REPL, and one-shot `run` share the same agent runtime. The TUI and line REPL
+  also share session commands, runtime rebuilding, context reporting, and turn
+  cancellation; only the presentation differs.
+  Non-interactive runs fail closed when a tool needs approval.
 - **Rich terminal workflow.** Streaming GitHub-flavored Markdown, collapsible
   thought and tool activity, estimated context-window usage, dark/light themes,
   code copying, and Escape cancellation are built into the TUI.

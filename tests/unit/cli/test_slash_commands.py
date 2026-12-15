@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 import pytest
 
 from gemini_cli.cli.tui.repl import (
+    ConsoleApprovalCallback,
     SlashCommand,
     parse_slash_command,
     run_repl,
@@ -15,6 +16,12 @@ from gemini_cli.config import Settings
 from gemini_cli.core.context_tracker import ContextWindowStatus
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEvent
+
+
+@pytest.fixture(autouse=True)
+def _isolate_project_env(tmp_path, monkeypatch) -> None:
+    """Never modify the checkout's real ``.env`` from command tests."""
+    monkeypatch.chdir(tmp_path)
 
 
 class FakeContext:
@@ -54,9 +61,11 @@ class FakeClient:
 
     def __init__(self) -> None:
         self.discovered: list[str] = []
+        self.discoveries = 0
         self.error: Exception | None = None
 
     async def list_available_models(self) -> list[str]:
+        self.discoveries += 1
         if self.error is not None:
             raise self.error
         return list(self.discovered)
@@ -198,16 +207,21 @@ async def test_unknown_command_is_reported() -> None:
     assert "Unknown command /nope" in text
 
 
-async def test_menu_commands_point_to_the_tui() -> None:
-    text, _runtime = await run_commands(["/role", "/model", "/theme", "/thinking"])
+async def test_commands_without_arguments_require_explicit_values_without_tty() -> (
+    None
+):
+    text, _runtime = await run_commands(["/role", "/model", "/thinking"])
 
-    assert text.count("needs the full-screen UI") == 4
+    assert "Use /role <role>" in text
+    assert "Use /model <name>" in text
+    assert "Use /thinking <level>" in text
+    assert "full-screen UI" not in text
 
 
-async def test_theme_argument_is_tui_only_in_line_mode() -> None:
+async def test_theme_is_unavailable_in_line_mode() -> None:
     text, _runtime = await run_commands(["/theme light"])
 
-    assert "needs the full-screen UI" in text
+    assert "Unknown command /theme" in text
 
 
 async def test_plural_and_short_aliases_use_the_same_dispatch() -> None:
@@ -215,13 +229,16 @@ async def test_plural_and_short_aliases_use_the_same_dispatch() -> None:
         ["/models", "/roles", "/themes", "/think", "/m"]
     )
 
-    assert text.count("needs the full-screen UI") == 5
+    assert text.count("Use /model <name>") == 2
+    assert text.count("Use /role <role>") == 1
+    assert text.count("Use /thinking <level>") == 1
+    assert "Unknown command /themes" in text
 
 
 async def test_unique_prefix_uses_the_same_dispatch() -> None:
     text, _runtime = await run_commands(["/mod"])
 
-    assert "/model needs the full-screen UI" in text
+    assert "Use /model <name>" in text
 
 
 @pytest.mark.parametrize("command", ["/q", "/quit", "/bye"])
@@ -257,8 +274,8 @@ async def test_model_argument_rebuilds_and_persists(
     def fake_set_env(_path: object, key: str, value: str) -> None:
         saved.append((key, value))
 
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.build_runtime", fake_build)
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.set_env_value", fake_set_env)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
 
     write, parts = collector()
     runtime = FakeRuntime()
@@ -301,8 +318,8 @@ async def test_role_argument_rebuilds_and_persists(
     def fake_set_env(_path: object, key: str, value: str) -> None:
         saved.append((key, value))
 
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.build_runtime", fake_build)
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.set_env_value", fake_set_env)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
 
     write, parts = collector()
     runtime = FakeRuntime()
@@ -345,8 +362,8 @@ async def test_thinking_argument_rebuilds_and_persists(
     def fake_set_env(_path: object, key: str, value: str) -> None:
         saved.append((key, value))
 
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.build_runtime", fake_build)
-    monkeypatch.setattr("gemini_cli.cli.tui.repl.set_env_value", fake_set_env)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
 
     write, parts = collector()
     runtime = FakeRuntime()
@@ -360,6 +377,41 @@ async def test_thinking_argument_rebuilds_and_persists(
     assert built[0].settings.thinking_level == "high"
     assert saved == [("GEMINI_THINKING_LEVEL", "high")]
     assert "Thinking: high" in "".join(parts)
+
+
+async def test_noninteractive_rebuild_has_no_approval_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del model, thinking
+        captured["approval"] = approval_callback
+        return FakeRuntime(model=settings.model, role=role or settings.role)
+
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.set_env_value",
+        lambda _path, _key, _value: None,
+    )
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/role code", "/exit"]),
+        output=lambda _text: None,
+        approval_callback=ConsoleApprovalCallback(
+            input_func=scripted_input(["y"])
+        ),
+    )
+
+    assert captured["approval"] is None
 
 
 async def test_invalid_model_argument_suggests_a_close_match() -> None:
@@ -410,7 +462,7 @@ async def test_reset_removes_the_stored_key(
 ) -> None:
     removed: list[bool] = []
     monkeypatch.setattr(
-        "gemini_cli.cli.tui.repl.delete_api_key",
+        "gemini_cli.cli.session_controller.delete_api_key",
         lambda: removed.append(True),
     )
 
@@ -426,7 +478,7 @@ async def test_exit_does_not_contact_the_agent() -> None:
     assert runtime.agent.calls == []
 
 
-async def test_line_mode_model_menu_lists_discovered_models() -> None:
+async def test_noninteractive_model_command_does_not_contact_discovery() -> None:
     runtime = FakeRuntime()
     runtime.client.discovered = ["gemini-9-flash-preview"]
     write, parts = collector()
@@ -438,11 +490,29 @@ async def test_line_mode_model_menu_lists_discovered_models() -> None:
     )
 
     text = "".join(parts)
-    assert "Models: gemini-9-flash-preview" in text
-    assert "1 supported model(s)" in text
+    assert "Use /model <name>" in text
+    assert runtime.client.discoveries == 0
 
 
-async def test_line_mode_model_menu_reports_discovery_failure() -> None:
+async def test_text_model_menu_discovers_and_accepts_a_number() -> None:
+    runtime = FakeRuntime()
+    runtime.client.discovered = ["gemini-9-flash-preview"]
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["/model", "1", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert runtime.client.discoveries == 1
+    assert "Models (" in text
+    assert "1. " in text
+
+
+async def test_text_model_menu_reports_discovery_failure_and_can_cancel() -> None:
     from gemini_cli.llm import LLMError
 
     runtime = FakeRuntime()
@@ -451,8 +521,192 @@ async def test_line_mode_model_menu_reports_discovery_failure() -> None:
 
     await run_repl(
         runtime,
-        input_func=scripted_input(["/model", "/exit"]),
+        input_func=scripted_input(["/model", "", "/exit"]),
         output=write,
+        interactive=True,
     )
 
     assert "Could not discover models" in "".join(parts)
+
+
+async def test_text_role_menu_rebuilds_and_persists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[FakeRuntime] = []
+    saved: list[tuple[str, str]] = []
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del approval_callback
+        replacement = FakeRuntime(
+            model=model or settings.model,
+            role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
+        )
+        built.append(replacement)
+        return replacement
+
+    def fake_set_env(_path: object, key: str, value: str) -> None:
+        saved.append((key, value))
+
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
+    write, parts = collector()
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/role", "2", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert "1. Gemini Basic" in text
+    assert built[0].settings.role == "code"
+    assert saved == [("GEMINI_ROLE", "code")]
+    assert "Role: code" in text
+
+
+async def test_text_model_menu_selects_by_name_and_rebuilds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[FakeRuntime] = []
+    saved: list[tuple[str, str]] = []
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del approval_callback
+        replacement = FakeRuntime(
+            model=model or settings.model,
+            role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
+        )
+        built.append(replacement)
+        return replacement
+
+    def fake_set_env(_path: object, key: str, value: str) -> None:
+        saved.append((key, value))
+
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
+    write, parts = collector()
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/model", "gemini-4-argon", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert "Models (" in text
+    assert built[0].settings.model == "gemini-4-argon"
+    assert saved == [("GEMINI_MODEL", "gemini-4-argon")]
+    assert "Model: gemini-4-argon" in text
+
+
+async def test_text_thinking_menu_rebuilds_and_persists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[FakeRuntime] = []
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del approval_callback
+        replacement = FakeRuntime(
+            model=model or settings.model,
+            role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
+        )
+        built.append(replacement)
+        return replacement
+
+    monkeypatch.setattr("gemini_cli.cli.session_controller.build_runtime", fake_build)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.set_env_value",
+        lambda _path, _key, _value: None,
+    )
+    write, parts = collector()
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/thinking", "2", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert "Thinking level:" in text
+    assert built[0].settings.thinking_level == "minimal"
+    assert "Thinking: minimal" in text
+
+
+async def test_text_role_menu_rejects_unknown_input_and_keeps_prompting() -> None:
+    write, parts = collector()
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/role", "not-a-role", "", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert "Enter a number or name from the list." in text
+    assert "Role:" not in text
+
+
+async def test_text_auth_menu_shows_the_selected_method() -> None:
+    write, parts = collector()
+
+    await run_repl(
+        FakeRuntime(),
+        input_func=scripted_input(["/auth", "2", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    assert "Authentication methods:" in "".join(parts)
+    assert "gemini-cli-py login" in "".join(parts)
+
+
+async def test_noninteractive_auth_lists_methods_without_waiting() -> None:
+    text, _runtime = await run_commands(["/auth"])
+
+    assert "Authentication methods:" in text
+    assert "Google OAuth is not available yet." in text
+    assert "gemini-cli-py login" in text
+
+
+async def test_context_prints_status_without_fullscreen() -> None:
+    text, _runtime = await run_commands(["/context"])
+
+    assert "Context:" in text
+    assert "gemini-3.8-flash" in text
+    assert "12.5%" in text
+
+
+async def test_line_help_hides_theme_command() -> None:
+    text, _runtime = await run_commands(["/help"])
+
+    assert "/model" in text
+    assert "/context" in text
+    assert "/theme" not in text

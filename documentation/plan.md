@@ -2088,8 +2088,8 @@ implements the mockups in `documentation/ui/model/`:
 - dark and light palettes switched at runtime with `/theme`.
 
 `chat` launches the TUI on an interactive terminal. `--no-tui`, pipes, and CI
-use the plain line fallback in `tui/repl.py`, which keeps text streaming and
-the commands that do not need a menu.
+use the plain line interface in `tui/repl.py`, which shares session commands
+with the TUI through numbered text choices and keeps `/theme` full-screen-only.
 
 Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 `run_test()` pilot; `tests/unit/cli/test_slash_commands.py` covers parsing and

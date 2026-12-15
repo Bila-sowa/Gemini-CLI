@@ -20,11 +20,16 @@ from gemini_cli.config import Settings
 _ERROR_COLOR = typer.colors.RED
 
 
+def _interactive_terminal() -> bool:
+    """Return whether the current process can safely prompt a human."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def _use_tui(no_tui: bool) -> bool:
     """Use the full-screen UI only on a real interactive terminal."""
     if no_tui:
         return False
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    return _interactive_terminal()
 
 
 def chat(
@@ -74,18 +79,22 @@ async def _chat(
     settings = Settings()
     use_tui = _use_tui(no_tui)
     bridge = TuiApprovalBridge() if use_tui else None
+    interactive = _interactive_terminal()
+    console_approval = (
+        ConsoleApprovalCallback() if interactive and not use_tui else None
+    )
     runtime = await build_runtime(
         settings,
         model=model,
         role=role,
         thinking=thinking,
-        approval_callback=bridge if bridge is not None else ConsoleApprovalCallback(),
+        approval_callback=bridge if bridge is not None else console_approval,
     )
     try:
         if use_tui and bridge is not None:
             await run_tui(runtime, bridge=bridge)
         else:
-            await run_repl(runtime)
+            await run_repl(runtime, approval_callback=console_approval)
     finally:
         await runtime.close()
 

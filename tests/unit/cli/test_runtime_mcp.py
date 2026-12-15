@@ -73,6 +73,7 @@ async def test_build_runtime_registers_mcp_tools(
         assert runtime.mcp.registered_tools == ["mcp_tool"]
     finally:
         await runtime.close()
+    await runtime.close()
 
     assert disconnected == ["test"]
 

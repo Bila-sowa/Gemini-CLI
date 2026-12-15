@@ -64,7 +64,10 @@ gemini_cli/
 │       │   ├── app.py
 │       │   ├── command_arguments.py
 │       │   ├── notices.py
+│       │   ├── session_controller.py
+│       │   ├── session_options.py
 │       │   ├── slash_commands.py
+│       │   ├── turn.py
 │       │   ├── commands/
 │       │   │   ├── chat.py
 │       │   │   ├── run.py
@@ -171,19 +174,34 @@ The `cli` package is an adapter between users and the application core:
 - `runtime.py` builds the agent runtime lazily — it resolves the API key,
   loads project context, registers the built-in tools, selects the sandbox
   backend, and assembles the agent;
-- `waiting.py` derives the model-wait state from agent events and provides the
-  Rich spinner used by `run` and the line fallback;
+- `waiting.py` provides the model-wait tracker and the Rich spinner used by
+  `run` and the line fallback;
+- `turn.py` owns the shared lifecycle of one agent turn: it consumes agent
+  events, tracks the model-wait state, and decides when a stop request cancels
+  an active model stream or waits for the current tool batch;
 - `slash_commands.py` is the single registry for interactive slash commands:
   it declares canonical names, aliases, descriptions, argument metadata, and
-  TUI-only markers, then parses case-insensitive input and resolves exact
-  names, aliases, or unique prefixes. Ambiguous prefixes and misspellings
-  produce a safe suggestion instead of executing a command;
+  interface availability (only `/theme` requires the full-screen UI), then
+  parses case-insensitive input and resolves exact names, aliases, or unique
+  prefixes. Resolution and help are filtered by interface capability, so
+  commands unavailable in the line interface are not advertised or suggested.
+  Ambiguous prefixes and misspellings produce a safe suggestion instead of
+  executing a command;
 - `command_arguments.py` validates `/model`, `/role`, `/thinking`, and
   `/theme` arguments. Models must be registered; roles, thinking levels, and
   themes must match the configured choices, and close misspellings receive a
   `Did you mean ...?` suggestion;
-- `notices.py` centralizes the explanation shown when a role has sampling
-  weights but the current model ignores or discourages them;
+- `notices.py` centralizes the role-weight and thinking-level explanations
+  shared by interactive and one-shot output;
+- `session_controller.py` executes the meaningful session commands once for
+  both interfaces: it owns the active runtime and session, rebuilds runtimes,
+  updates session fields, persists model/role/thinking changes in `.env`,
+  reports notices, and requests a selection through an injected chooser when a
+  command has no argument. It performs no terminal I/O and never imports
+  Textual;
+- `session_options.py` holds the menu entries, descriptions, provider labels,
+  discovery summaries, authentication descriptions, and plain-text context
+  formatting shared by both interfaces;
 - `commands/chat.py` starts an interactive conversation with optional
   `--model`, `--role`, and `--thinking` overrides;
 - `commands/run.py` performs a single non-interactive request with the same
@@ -205,7 +223,10 @@ The `cli` package is an adapter between users and the application core:
   helper nor OSC 52 is available;
 - `tui/widgets.py` contains the logo, status bar, message view, context panel,
   approval modal, and selection menu;
-- `tui/repl.py` is the plain line fallback for pipes, CI, and `--no-tui`;
+- `tui/repl.py` is the plain line interface for `--no-tui`, pipes, and CI.
+  It invokes the same session controller as the TUI, renders selections as
+  numbered text prompts on an interactive terminal, and requires explicit
+  arguments when input is not interactive;
 - `tui/themes.py` keeps the dark and light palettes separate from behavior and
   derives the Textual themes used by Markdown blocks. The app CSS uses Textual
   theme variables (`$background`, `$surface`, `$primary`, `$text`) so modal
@@ -214,15 +235,26 @@ The `cli` package is an adapter between users and the application core:
 
 The TUI streams agent events into the conversation, opens a modal confirmation
 for sensitive tool calls, and uses modal menus for role, model, thinking level,
-and authentication selection. Model, role, and thinking changes rebuild the
-runtime and are written atomically to the project `.env` file, so the next
-session starts with the same choices. `/thinking` selects `auto`, `minimal`,
-`low`, `medium`, or `high`; the status bar shows the active level as `• high`
-between the model and context fields, and shows `n/a` when the current model
-does not support the selection. Changing a role or model also explains when
-the current model applies the role prompt only or accepts role weights with a
-provider caveat. The TUI treats only slash-prefixed input as a command; other
-text is sent to the agent. A non-TTY environment falls back to line mode.
+and authentication selection. The line interface uses the same controller and
+operation set: on an interactive terminal the same commands open numbered text
+choices, `/context` prints a plain-text snapshot, and `/auth` describes the
+available methods. Line mode streams only the assistant's answer text;
+thinking and tool-call activity remain TUI-only presentation. In a non-TTY pipe
+or CI run it never prompts for a missing argument, requires no interactive
+approval callback (sensitive tools fail closed), and keeps errors and
+diagnostics off `stdout`, so the assistant response stays script-friendly.
+`/theme` is the only command that requires the full-screen UI and is not part
+of the line interface.
+
+Model, role, and thinking changes rebuild the runtime and are written
+atomically to the project `.env` file, so the next session starts with the same
+choices. `/thinking` selects `auto`, `minimal`, `low`, `medium`, or `high`; the
+status bar shows the active level as `• high` between the model and context
+fields, and shows `n/a` when the current model does not support the selection.
+Changing a role or model also explains when the current model applies the role
+prompt only or accepts role weights with a provider caveat. The TUI treats only
+slash-prefixed input as a command; other text is sent to the agent. A non-TTY
+environment falls back to line mode.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses
@@ -235,8 +267,10 @@ to the terminal clipboard. Releasing a mouse selection anywhere in the TUI
 also copies the selected text automatically and confirms it with a short
 notification, using the same helper-first clipboard chain.
 
-Thoughts and tool calls are rendered as inline collapsible lines inside the
-assistant message, between the text segments the model streams. Activity text
+In the TUI, thoughts and tool calls are rendered as inline collapsible lines
+inside the assistant message, between the text segments the model streams.
+Line mode intentionally omits this activity so its output stays focused on the
+answer. Activity text
 is muted so it stays secondary to the answer, with a leading type emoji and a
 status emoji (`⏳`, `✅`, `❌`, `🚫`, `⏹️`). A thought line shows its duration
 (`🧠 thought • 11.3s ✅`); a tool line summarizes the action
@@ -248,20 +282,25 @@ it is not added to the session history or sent back to the model. Long output
 is sanitized and truncated, with the number of hidden lines shown.
 
 `run`, the line fallback, and the TUI all show an animated waiting indicator
-while the agent is awaiting a model response. The indicator is driven by the
-agent's event stream: it disappears as soon as a response chunk arrives, and it
-is suppressed while a tool call is in flight, so it never overlaps streamed text
-or tool execution. The CLI variants write to `stderr` and stay disabled when
-that stream is not a terminal.
+while the agent is awaiting a model response. One-shot `run` drives its Rich
+indicator directly with `ModelWaitTracker`; the interactive interfaces share
+`TurnRunner`. In every case the indicator disappears as soon as a response
+chunk arrives, and it is suppressed while a tool call is in flight, so it never
+overlaps streamed text or tool execution. The CLI variants write to `stderr`
+and stay disabled when that stream is not a terminal.
 
-While a turn is active, the prompt placeholder explains how to stop, for
+While a turn is active, the TUI prompt placeholder explains how to stop, for
 example `Gemini is responding — press Esc to stop`; during tool execution it
-changes to a message about stopping after the running tools finish. Escape
-cancels the current model stream immediately. During tool execution it records
-the request and stops after the current tool batch, before the next model
-request. The partial assistant text is kept in the session, the input is
-re-enabled, and the context status is refreshed. Cancelled streams are reported
-to telemetry with the `cancelled` status.
+changes to a message about stopping after the running tools finish. Escape and
+`Ctrl+C` cancel the current model stream immediately. During tool execution
+both record the request and stop after the current tool batch, before the next
+model request. The runner checks the agent's actual tool-execution state, so a
+tool-call delta still arriving inside the model stream does not postpone an
+immediate stop. Escape or `Ctrl+C` on an approval prompt denies that call and
+also stops the turn after the resulting observation. The partial assistant
+text is kept in the session, the input is re-enabled, and the context status is
+refreshed. Cancelled streams are reported to telemetry with the `cancelled`
+status.
 
 Commands that do not need the agent — help, version, auth, and config — never
 resolve credentials. The one-shot `run` command uses no approval callback, so
@@ -289,7 +328,9 @@ The `core` package owns model-independent orchestration and never imports the
    exactly one observation — including denied, unknown, and failed calls.
 6. Repeat until the model answers without tool calls or the limit is reached.
 
-The agent depends on a small `ChatClient` protocol rather than the concrete
+The agent separately exposes whether a tool is actually executing; a streamed
+tool-call request alone is still part of the model phase for cancellation
+purposes. The agent depends on a small `ChatClient` protocol rather than the concrete
 Gemini client, so the loop can be tested with scripted fakes.
 
 `core/session.py` keeps the ordered history, tool calls, observations, token

@@ -8,7 +8,7 @@ credential resolution is deliberately not part of application startup.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from gemini_cli.auth.api_key import resolve_api_key
@@ -58,9 +58,13 @@ class CliRuntime:
     context_window: ContextWindowTracker
     agent: Agent
     mcp: McpRuntime
+    _closed: bool = field(default=False, init=False, repr=False)
 
     async def close(self) -> None:
-        """Release MCP sessions and the underlying LLM client."""
+        """Release MCP sessions and the underlying LLM client once."""
+        if self._closed:
+            return
+        self._closed = True
         try:
             await self.mcp.close()
         finally:

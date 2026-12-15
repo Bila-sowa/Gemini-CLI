@@ -175,7 +175,7 @@ def test_command_help_describes_arguments_and_aliases() -> None:
     assert "/model [name]" in text
     assert "Change the model." in text
     assert "/models" in text
-    assert "open the selection menu" in text
+    assert "choose from a menu" in text
 
 
 def test_help_resolves_command_aliases() -> None:

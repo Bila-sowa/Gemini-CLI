@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import ClassVar
 
 from rich.text import Text
@@ -15,7 +15,7 @@ from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
 
 from gemini_cli import __version__
-from gemini_cli.cli.tui.repl import MenuOption
+from gemini_cli.cli.session_options import MenuOption, compact_tokens
 from gemini_cli.cli.tui.themes import DEFAULT_THEME, Theme
 from gemini_cli.cli.waiting import WAITING_SHOW_DELAY, WAITING_TEXT
 from gemini_cli.core.context_tracker import ContextWindowStatus
@@ -35,15 +35,6 @@ GEMINI_LOGO = r"""
 ╚██████╔╝███████╗██║ ╚═╝ ██║██║██║ ╚████║██║     ╚██████╗███████╗██║
  ╚═════╝ ╚══════╝╚═╝     ╚═╝╚═╝╚═╝  ╚═══╝╚ ╝     ╚═════╝╚══════╝╚═╝
 """
-
-
-def compact_tokens(value: int) -> str:
-    """Render a token count as ``100k`` or ``1.2M``."""
-    if value >= 1_000_000:
-        return f"{value / 1_000_000:.1f}M"
-    if value >= 1_000:
-        return f"{value / 1_000:.0f}k"
-    return str(value)
 
 
 class Logo(Static):
@@ -373,7 +364,7 @@ class ApprovalScreen(ModalScreen[bool]):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("y", "approve", "Approve"),
         ("n", "deny", "Deny"),
-        ("escape", "deny", "Deny"),
+        ("escape", "stop", "Stop"),
     ]
 
     def __init__(
@@ -382,12 +373,14 @@ class ApprovalScreen(ModalScreen[bool]):
         risk_level: str,
         details: str,
         theme: Theme = DEFAULT_THEME,
+        stop_callback: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self._action = action_description
         self._risk = risk_level
         self._details = details
         self._theme = theme
+        self._stop_callback = stop_callback
 
     def compose(self) -> ComposeResult:
         title = Text()
@@ -415,6 +408,11 @@ class ApprovalScreen(ModalScreen[bool]):
         self.dismiss(True)
 
     def action_deny(self) -> None:
+        self.dismiss(False)
+
+    def action_stop(self) -> None:
+        if self._stop_callback is not None:
+            self._stop_callback()
         self.dismiss(False)
 
 

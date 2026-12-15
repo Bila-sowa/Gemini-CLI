@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from gemini_cli.cli.turn import TurnRunner
 from gemini_cli.config import Settings
 from gemini_cli.core.agent import Agent
 from gemini_cli.core.context_manager import (
@@ -484,6 +485,65 @@ async def test_context_status_is_recomputed_after_a_session_restore(
     assert after.used_tokens == before.used_tokens
     assert after.percentage == before.percentage
     assert after.trimmed == before.trimmed
+
+
+async def test_stop_after_tool_call_delta_does_not_execute_the_tool(
+    tmp_path: Path,
+) -> None:
+    call = make_call()
+
+    class BlockingToolCallClient:
+        def __init__(self) -> None:
+            self.closed = asyncio.Event()
+
+        async def generate_stream(
+            self,
+            messages: Sequence[Message],
+            tools: Sequence[object] | None = None,
+            system_instruction: str | None = None,
+        ) -> AsyncIterator[StreamEvent]:
+            del messages, tools, system_instruction
+            yield StreamEvent("tool_call_delta", data=call)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                self.closed.set()
+
+    settings = Settings(_env_file=None, allowed_roots=[tmp_path])
+    client = BlockingToolCallClient()
+    tool = FakeTool()
+    registry = ToolRegistry()
+    registry.register(tool)
+    agent = Agent(
+        client,  # type: ignore[arg-type]
+        registry,
+        ApprovalManager(),
+        ContextManager(50_000),
+        ContextWindowTracker(50_000),
+        settings,
+        SYSTEM_PROMPT,
+    )
+    session = Session(model="gemini-2.5-flash")
+    runner: TurnRunner | None = None
+
+    async def consume() -> None:
+        nonlocal runner
+        task = asyncio.current_task()
+        assert task is not None
+        runner = TurnRunner(agent, session, "hello", cancel=task.cancel)
+        async for event in runner.events():
+            if event.event_type is AgentEventType.TOOL_CALL_START:
+                # The tool-call delta is still part of the model stream.
+                assert agent.tool_active is False
+                runner.request_stop()
+
+    with pytest.raises(asyncio.CancelledError):
+        await consume()
+
+    assert runner is not None and runner.stopped is True
+    assert client.closed.is_set()
+    assert tool.calls == []
+    assert agent.tool_active is False
 
 
 async def test_cancelled_stream_keeps_partial_assistant_text(
