@@ -217,9 +217,12 @@ class Agent:
         ]
         tool_tokens = _tool_definition_tokens(tools)
         system_tokens = estimate_tokens(self._system_prompt)
+        # The guard applies to one user turn. The session keeps its cumulative
+        # count, history, and accounting across turns.
+        turn_iterations = 0
 
         while True:
-            if session.iteration_count >= self._settings.max_agent_iterations:
+            if turn_iterations >= self._settings.max_agent_iterations:
                 yield error_event(
                     "Reached the maximum number of agent iterations "
                     f"({self._settings.max_agent_iterations})."
@@ -282,6 +285,7 @@ class Agent:
                 assistant_recorded = True
                 session.update_usage(usage)
                 session.record_iteration()
+                turn_iterations += 1
 
                 if not calls:
                     # Include the completed answer in the status shown after the

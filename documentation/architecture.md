@@ -323,19 +323,23 @@ The `core` package owns model-independent orchestration and never imports the
    response.
 3. Emit text and thinking events as they arrive and buffer complete tool calls.
 4. Record the assistant turn and usage, refresh the context-window status,
-   then check the iteration limit.
+   then check the iteration limit for the current user turn.
 5. For each tool call, check approval, dispatch through the registry, and add
    exactly one observation — including denied, unknown, and failed calls.
-6. Repeat until the model answers without tool calls or the limit is reached.
+6. Repeat until the model answers without tool calls or the turn's limit is
+   reached.
 
-The agent separately exposes whether a tool is actually executing; a streamed
-tool-call request alone is still part of the model phase for cancellation
-purposes. The agent depends on a small `ChatClient` protocol rather than the concrete
-Gemini client, so the loop can be tested with scripted fakes.
+The iteration limit applies to one user turn; starting a new message in the
+same session does not inherit stale loop usage, while history and token
+totals remain intact. The agent separately exposes whether a tool is actually
+executing; a streamed tool-call request alone is still part of the model phase
+for cancellation purposes. The agent depends on a small `ChatClient` protocol
+rather than the concrete Gemini client, so the loop can be tested with
+scripted fakes.
 
 `core/session.py` keeps the ordered history, tool calls, observations, token
-totals, and iteration counter. Observations are keyed by call id so the tool
-name is available when Gemini needs it.
+totals, and cumulative think-act-observe count. Observations are keyed by call
+id so the tool name is available when Gemini needs it.
 
 `core/context_manager.py` estimates tokens locally and trims the oldest
 indivisible groups first. It never separates an assistant tool call from its

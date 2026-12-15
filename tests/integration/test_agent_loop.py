@@ -275,6 +275,48 @@ async def test_iteration_limit_stops_the_loop(tmp_path: Path) -> None:
     assert harness.client.remaining == 1
 
 
+async def test_iteration_limit_resets_per_turn_and_keeps_session(
+    tmp_path: Path,
+) -> None:
+    tool = FakeTool()
+    harness = build_harness(
+        tmp_path,
+        [
+            tool_call_response([make_call("call_1")]),
+            text_response("first done"),
+            tool_call_response([make_call("call_2")]),
+            text_response("second done"),
+        ],
+        tools=[tool],
+        max_iterations=2,
+    )
+
+    first = await collect(harness, "first")
+    second = await collect(harness, "second")
+
+    assert AgentEventType.ERROR not in event_types(first)
+    assert AgentEventType.ERROR not in event_types(second)
+    assert first[-2].data == "first done"
+    assert second[-2].data == "second done"
+    # The guard is per turn, while the session keeps cumulative accounting.
+    assert harness.session.iteration_count == 4
+    assert harness.session.total_input_tokens == 40
+    assert harness.session.total_output_tokens == 20
+    assert [message.role for message in harness.session.messages] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+    assert harness.session.messages[0].content == "first"
+    assert harness.session.messages[3].content == "first done"
+    assert harness.session.messages[-1].content == "second done"
+
+
 async def test_denied_tool_call_is_observed_and_loop_continues(
     tmp_path: Path,
 ) -> None:
