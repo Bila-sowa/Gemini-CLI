@@ -202,9 +202,7 @@ class SessionController:
         except CredentialStoreError as exc:
             return CommandResult(messages=(f"Error: {exc}",))
         return CommandResult(
-            messages=(
-                "Stored API key removed. Run 'gemini-cli-py login' again.",
-            )
+            messages=("Stored API key removed. Run 'gemini-cli-py login' again.",)
         )
 
     def context(self) -> CommandResult:

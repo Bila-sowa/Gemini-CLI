@@ -232,8 +232,7 @@ async def test_discovery_failure_is_non_fatal_and_still_offers_models(
     assert runtime.client.discoveries == 1
     assert len(chooser.prompts) == 1
     assert any(
-        option.value == "gemini-3.8-flash"
-        for option in chooser.prompts[0].options
+        option.value == "gemini-3.8-flash" for option in chooser.prompts[0].options
     )
 
 
@@ -275,6 +274,5 @@ async def test_persist_env_choice_reports_failures(
     messages = persist_env_choice("GEMINI_MODEL", "gemini-4-argon")
 
     assert messages == (
-        "Could not save GEMINI_MODEL to "
-        f"{Path.cwd() / '.env'}: read-only",
+        f"Could not save GEMINI_MODEL to {Path.cwd() / '.env'}: read-only",
     )

@@ -207,9 +207,7 @@ async def test_unknown_command_is_reported() -> None:
     assert "Unknown command /nope" in text
 
 
-async def test_commands_without_arguments_require_explicit_values_without_tty() -> (
-    None
-):
+async def test_commands_without_arguments_require_explicit_values_without_tty() -> None:
     text, _runtime = await run_commands(["/role", "/model", "/thinking"])
 
     assert "Use /role <role>" in text
@@ -406,9 +404,7 @@ async def test_noninteractive_rebuild_has_no_approval_handler(
         FakeRuntime(),
         input_func=scripted_input(["/role code", "/exit"]),
         output=lambda _text: None,
-        approval_callback=ConsoleApprovalCallback(
-            input_func=scripted_input(["y"])
-        ),
+        approval_callback=ConsoleApprovalCallback(input_func=scripted_input(["y"])),
     )
 
     assert captured["approval"] is None

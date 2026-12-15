@@ -231,11 +231,7 @@ async def run_repl(
     is_interactive = (
         interactive
         if interactive is not None
-        else (
-            not callbacks_injected
-            and sys.stdin.isatty()
-            and sys.stdout.isatty()
-        )
+        else (not callbacks_injected and sys.stdin.isatty() and sys.stdout.isatty())
     )
     diagnostic_write = error_output
     if diagnostic_write is None:

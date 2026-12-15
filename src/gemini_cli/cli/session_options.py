@@ -168,9 +168,7 @@ def model_options(current: str | None = None) -> tuple[MenuOption, ...]:
 def auth_overview() -> tuple[str, ...]:
     """Plain-text description of every authentication method."""
     lines = ["Authentication methods:"]
-    lines.extend(
-        f"  {option.label}: {option.description}" for option in AUTH_OPTIONS
-    )
+    lines.extend(f"  {option.label}: {option.description}" for option in AUTH_OPTIONS)
     lines.append("Run 'gemini-cli-py login' to store an API key.")
     return tuple(lines)
 
