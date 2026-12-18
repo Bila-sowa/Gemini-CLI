@@ -9,12 +9,6 @@ from gemini_cli.llm.client import (
     ToolCallRequest,
     UsageInfo,
 )
-from gemini_cli.llm.generation import (
-    ROLE_GENERATION_PROFILES,
-    GenerationProfile,
-    get_generation_profile,
-    role_has_weights,
-)
 from gemini_cli.llm.models import (
     BUILTIN_MODEL_REGISTRY,
     MODEL_REGISTRY,
@@ -60,11 +54,9 @@ __all__ = [
     "DEFAULT_PROVIDER_ID",
     "MODEL_REGISTRY",
     "PROVIDERS",
-    "ROLE_GENERATION_PROFILES",
     "ApiStyle",
     "CatalogSummary",
     "GeminiClient",
-    "GenerationProfile",
     "LLMError",
     "Message",
     "ModelInfo",
@@ -86,7 +78,6 @@ __all__ = [
     "endpoint_catalog_summary",
     "endpoint_model_id",
     "get_fallback",
-    "get_generation_profile",
     "get_model",
     "get_provider",
     "is_model_supported",
@@ -96,7 +87,6 @@ __all__ = [
     "provider_for_url",
     "register_endpoint_catalog",
     "resolve_model",
-    "role_has_weights",
     "sampling_warning_for",
     "supported_models",
     "supports_sampling_params",

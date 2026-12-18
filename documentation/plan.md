@@ -471,6 +471,8 @@ Define all built-in defaults as typed constants:
 
 from __future__ import annotations
 
+from gemini_cli.config.roles import role_names
+
 # Model defaults
 DEFAULT_MODEL: str = "gemini-3.8-flash"
 DEFAULT_REQUEST_TIMEOUT_MS: int = 60_000
@@ -500,15 +502,10 @@ PROJECT_INSTRUCTION_FILES: tuple[str, ...] = ("GEMINI.md", "AGENTS.md")
 # Telemetry
 DEFAULT_TELEMETRY_ENABLED: bool = False
 
-# Roles
+# Roles are prompt-only profiles defined in config/roles.py; this tuple is
+# derived from that catalog rather than maintained separately.
 DEFAULT_ROLE: str = "basic"
-AVAILABLE_ROLES: tuple[str, ...] = (
-    "basic",
-    "code",
-    "creator",
-    "analyser",
-    "poet",
-)
+AVAILABLE_ROLES: tuple[str, ...] = role_names()
 
 # Config file paths
 GLOBAL_CONFIG_DIR_NAME: str = ".gemini-cli"
@@ -1114,7 +1111,7 @@ def build_system_prompt(
 
 Create Jinja2 templates:
 
-- `base.jinja2` — shared preamble (identity, safety rules, output format).
+- `base.jinja2` — shared preamble (identity, safety rules, role precedence).
 - `role_basic.jinja2` — general assistant.
 - `role_code.jinja2` — coding and technical problem-solving.
 - `role_creator.jinja2` — ideas, concepts, creative direction.
@@ -1123,6 +1120,11 @@ Create Jinja2 templates:
 - `tools_preamble.jinja2` — instructions for tool use.
 - `project_context.jinja2` — wraps project instructions with untrusted-input
   delimiter.
+
+Role fragments follow a compact structured contract (mission, priorities,
+output expectations, boundaries), avoid duplicating base rules or prescribing
+step-by-step reasoning, and carry a `prompt_version` in the role catalog. Roles
+are prompt-only and do not set sampling parameters.
 
 ### 6.7 Tests — `tests/unit/llm/`
 
@@ -1144,6 +1146,9 @@ Create Jinja2 templates:
 - [x] Retry logic stops after `max_attempts`.
 - [x] Fallback switches to the fallback model on supported errors.
 - [x] System prompt renders differently for each role.
+- [x] Role metadata, templates, and prompt versions come from one catalog.
+- [x] Role prompts follow the structured contract and stay prompt-only.
+- [x] Opt-in role prompt evaluation supports dry runs and live rubric judging.
 - [x] No SDK types leak into the public interface of `llm/`.
 - [x] All tests pass: `uv run pytest tests/unit/llm/`.
 

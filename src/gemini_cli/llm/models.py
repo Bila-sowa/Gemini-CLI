@@ -38,12 +38,10 @@ _ALL_THINKING_LEVELS = frozenset(THINKING_LEVELS)
 _PRO_THINKING_LEVELS = frozenset({"low", "medium", "high"})
 
 # Gemini 3.1 Pro and the Gemini 3 preview models still accept sampling
-# parameters, but the provider recommends keeping temperature at 1.0. The
-# application honors an explicit role profile and tells the user about the
-# trade-off instead of silently ignoring it.
+# parameters, but the provider recommends keeping temperature at 1.0.
 _PROVIDER_SAMPLING_WARNING = (
-    "This model accepts role weights, but the provider recommends temperature "
-    "1.0 for reasoning quality; lowering it may degrade complex tasks."
+    "This model accepts custom sampling parameters, but the provider recommends "
+    "temperature 1.0 for reasoning quality; lowering it may degrade complex tasks."
 )
 
 # Custom models are resolved for every request; warn once per name so an
@@ -678,7 +676,7 @@ def supports_sampling_params(name: str) -> bool:
 
 
 def sampling_warning_for(name: str) -> str | None:
-    """Return a provider warning for models that accept but discourage weights."""
+    """Return a provider warning for models that accept but discourage sampling."""
     return resolve_model(name).sampling_warning
 
 

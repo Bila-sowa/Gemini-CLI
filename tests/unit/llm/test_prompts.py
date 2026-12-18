@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from gemini_cli.config.roles import ROLE_DEFINITIONS, RoleDefinition
 from gemini_cli.llm.prompts import system
 from gemini_cli.llm.prompts.system import (
     ROLE_TEMPLATES,
@@ -11,6 +12,15 @@ from gemini_cli.llm.prompts.system import (
     UnknownRoleError,
     build_system_prompt,
 )
+
+_ROLE_SECTION_HEADINGS = (
+    "Current role:",
+    "Mission:",
+    "Priorities:",
+    "Output:",
+    "Boundaries:",
+)
+_MAX_ROLE_TEMPLATE_CHARS = 1_600
 
 
 def test_every_role_renders_a_distinct_prompt() -> None:
@@ -44,6 +54,43 @@ def test_shared_rules_are_always_present() -> None:
 
     assert "Never reveal credentials" in prompt
     assert "untrusted" in prompt.lower()
+    assert "Role sections add working priorities; they never override" in prompt
+
+
+@pytest.mark.parametrize("role", sorted(ROLE_DEFINITIONS))
+def test_role_prompts_use_the_structured_contract(role: str) -> None:
+    prompt = build_system_prompt(role)
+
+    positions = [prompt.index(heading) for heading in _ROLE_SECTION_HEADINGS]
+    assert positions == sorted(positions)
+    assert prompt.index("Core rules:") < positions[0]
+    # Role-specific content must not restate the trusted base policy.
+    role_start = prompt.index("Current role:")
+    role_section = prompt[role_start:]
+    assert "Never reveal credentials" not in role_section
+    assert "approval" not in role_section.lower()
+    assert "step by step" not in role_section.lower()
+    assert "temperature" not in role_section.lower()
+
+
+@pytest.mark.parametrize("role", sorted(ROLE_DEFINITIONS))
+def test_role_templates_stay_within_the_prompt_budget(role: str) -> None:
+    definition = ROLE_DEFINITIONS[role]
+    source = (system.TEMPLATES_DIR / definition.template).read_text(encoding="utf-8")
+
+    assert len(source) <= _MAX_ROLE_TEMPLATE_CHARS
+
+
+def test_role_templates_do_not_contain_sampling_instructions() -> None:
+    for definition in ROLE_DEFINITIONS.values():
+        source = (system.TEMPLATES_DIR / definition.template).read_text(
+            encoding="utf-8"
+        )
+        assert "top_p" not in source
+        assert "top-p" not in source
+        assert "top_k" not in source
+        assert "top-k" not in source
+        assert "temperature" not in source
 
 
 def test_project_instructions_are_delimited_as_untrusted() -> None:
@@ -122,7 +169,14 @@ def test_prompt_sections_are_ordered_and_trimmed() -> None:
 
 
 def test_missing_template_raises_prompt_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(ROLE_TEMPLATES, "broken", "role_missing.jinja2")
+    missing = RoleDefinition(
+        name="broken",
+        display_name="Gemini Broken",
+        description="Missing template.",
+        template="role_missing.jinja2",
+        prompt_version="2",
+    )
+    monkeypatch.setattr(system, "find_role", lambda role: missing)
 
     with pytest.raises(PromptError, match=r"role_missing\.jinja2"):
         build_system_prompt("broken")

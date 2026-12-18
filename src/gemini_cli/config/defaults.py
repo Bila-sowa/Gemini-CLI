@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from gemini_cli.config.roles import role_names
+
 # Model defaults
 DEFAULT_MODEL: str = "gemini-3.8-flash"
 # Google Generative Language endpoint. It is the default provider when the API
@@ -50,15 +52,9 @@ PROJECT_INSTRUCTION_FILES: tuple[str, ...] = ("GEMINI.md", "AGENTS.md", "AGENT.m
 # Telemetry
 DEFAULT_TELEMETRY_ENABLED: bool = False
 
-# Roles
+# Roles are defined by the role catalog in ``config.roles``.
 DEFAULT_ROLE: str = "basic"
-AVAILABLE_ROLES: tuple[str, ...] = (
-    "basic",
-    "code",
-    "creator",
-    "analyser",
-    "poet",
-)
+AVAILABLE_ROLES: tuple[str, ...] = role_names()
 
 # Thinking levels. ``auto`` omits the provider-specific thinking configuration,
 # so the model keeps its own default. The remaining values are sent only to

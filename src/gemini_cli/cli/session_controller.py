@@ -21,7 +21,7 @@ from gemini_cli.cli.command_arguments import (
     parse_role_argument,
     parse_thinking_argument,
 )
-from gemini_cli.cli.notices import role_weights_notice, thinking_unavailable_notice
+from gemini_cli.cli.notices import thinking_unavailable_notice
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.session_options import (
     AUTH_DETAILS,
@@ -245,7 +245,7 @@ class SessionController:
             return CommandResult(messages=tuple(messages))
         messages.append(f"Model: {self.runtime.settings.model}")
         messages.extend(persist_env_choice("GEMINI_MODEL", value))
-        self._append_notices(messages, check_thinking=True, check_role=True)
+        self._append_notices(messages, check_thinking=True)
         return CommandResult(messages=tuple(messages), runtime_changed=True)
 
     async def set_role(self, raw: str) -> CommandResult:
@@ -263,7 +263,6 @@ class SessionController:
             return CommandResult(messages=tuple(messages))
         messages.append(f"Role: {self.runtime.settings.role}")
         messages.extend(persist_env_choice("GEMINI_ROLE", value))
-        self._append_notices(messages, check_role=True)
         return CommandResult(messages=tuple(messages), runtime_changed=True)
 
     async def set_thinking(self, raw: str) -> CommandResult:
@@ -413,19 +412,11 @@ class SessionController:
         messages: list[str],
         *,
         check_thinking: bool = False,
-        check_role: bool = False,
     ) -> None:
         if check_thinking:
             notice = thinking_unavailable_notice(
                 self.runtime.settings.model,
                 self.runtime.settings.thinking_level,
-            )
-            if notice is not None:
-                messages.append(notice)
-        if check_role:
-            notice = role_weights_notice(
-                self.runtime.settings.role,
-                self.runtime.settings.model,
             )
             if notice is not None:
                 messages.append(notice)

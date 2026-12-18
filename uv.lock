@@ -379,7 +379,7 @@ wheels = [
 
 [[package]]
 name = "gemini-cli-py"
-version = "0.59.2"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "google-genai" },

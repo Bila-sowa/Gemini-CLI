@@ -75,9 +75,10 @@ The distinction is the combination of product focus and architecture:
   the endpoints. OpenRouter reasoning is streamed into the UI as thoughts.
 - **Interactive and scriptable.** A rich terminal conversation and a
   non-interactive command use the same agent runtime.
-- **Role-based assistance.** Users can switch between focused profiles such
-  as Basic, Code, Creator, Analyser, and Poet. Legacy models also apply the
-  selected role's temperature, top-p, and top-k weights.
+- **Role-based assistance.** Users can switch between versioned, prompt-only
+  profiles such as Basic, Code, Creator, Analyser, and Poet. Roles define
+  working priorities without changing sampling parameters; reasoning depth is
+  controlled separately by thinking levels.
 - **Explicit thinking control.** `/thinking`, `--thinking`, and
   `GEMINI_THINKING_LEVEL` select auto, minimal, low, medium, or high reasoning
   depth for models that support it. Gemini-native providers use

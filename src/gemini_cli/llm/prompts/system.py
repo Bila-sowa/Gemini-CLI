@@ -9,14 +9,17 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateError
 
+from gemini_cli.config.roles import (
+    ROLE_DEFINITIONS,
+    find_role,
+    role_names,
+)
+
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
+# Derived view of the role catalog kept for template-discovery callers.
 ROLE_TEMPLATES: dict[str, str] = {
-    "basic": "role_basic.jinja2",
-    "code": "role_code.jinja2",
-    "creator": "role_creator.jinja2",
-    "analyser": "role_analyser.jinja2",
-    "poet": "role_poet.jinja2",
+    name: definition.template for name, definition in ROLE_DEFINITIONS.items()
 }
 
 # Markers used to isolate untrusted project instructions from trusted system
@@ -36,7 +39,7 @@ class UnknownRoleError(PromptError):
     """Raised when the requested assistant role has no template."""
 
     def __init__(self, role: str) -> None:
-        available = ", ".join(sorted(ROLE_TEMPLATES))
+        available = ", ".join(role_names())
         super().__init__(f"Unknown role '{role}'. Available: {available}")
         self.role = role
 
@@ -87,12 +90,12 @@ def build_system_prompt(
         UnknownRoleError: if *role* has no template.
         PromptError: if a template is missing or fails to render.
     """
-    template_name = ROLE_TEMPLATES.get(role.strip().lower())
-    if template_name is None:
+    definition = find_role(role)
+    if definition is None:
         raise UnknownRoleError(role)
 
     environment = _environment()
-    sections = [_render(environment, template_name)]
+    sections = [_render(environment, definition.template)]
 
     if tool_names:
         sections.append(

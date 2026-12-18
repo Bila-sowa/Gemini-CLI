@@ -89,11 +89,13 @@ gemini_cli/
 │       │   ├── session.py
 │       │   ├── streaming.py
 │       │   └── context_manager.py
+│       ├── evals/
+│       │   ├── __init__.py
+│       │   └── roles.py
 │       ├── llm/
 │       │   ├── __init__.py
 │       │   ├── catalog.py
 │       │   ├── client.py
-│       │   ├── generation.py
 │       │   ├── models.py
 │       │   ├── openai_client.py
 │       │   ├── providers.py
@@ -135,6 +137,7 @@ gemini_cli/
 │       │   ├── settings.py
 │       │   ├── env_file.py
 │       │   ├── project_context.py
+│       │   ├── roles.py
 │       │   └── defaults.py
 │       └── telemetry/
 │           ├── __init__.py
@@ -251,10 +254,9 @@ atomically to the project `.env` file, so the next session starts with the same
 choices. `/thinking` selects `auto`, `minimal`, `low`, `medium`, or `high`; the
 status bar shows the active level as `• high` between the model and context
 fields, and shows `n/a` when the current model does not support the selection.
-Changing a role or model also explains when the current model applies the role
-prompt only or accepts role weights with a provider caveat. The TUI treats only
-slash-prefixed input as a command; other text is sent to the agent. A non-TTY
-environment falls back to line mode.
+Changing the model also explains when the selected thinking level has no effect
+on it. The TUI treats only slash-prefixed input as a command; other text is sent
+to the agent. A non-TTY environment falls back to line mode.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses
@@ -377,10 +379,8 @@ The `llm` package isolates all provider-specific behavior:
   Each entry declares the thinking levels it supports; Gemini 3/4 families
   support `minimal`/`low`/`medium`/`high`, Gemini 3.1 Pro omits `minimal`, and
   Gemini 2.5, Gemma, and custom models expose no thinking controls. Entries also
-  declare whether the model honors sampling parameters; Gemini 3.6+/4 do not,
-  while older models and Gemma do. Gemini 3.1 and Gemini 3 preview models carry
-  a provider warning because they accept sampling but recommend temperature
-  `1.0`.
+  record provider sampling-capability metadata; roles themselves are
+  prompt-only and never send sampling overrides.
   `resolve_model()` accepts a well-formed but unregistered name as a custom
   model with generic metadata and no fallback, while `get_model()` remains
   strict for internal registry lookups. The built-in registry supplies
@@ -452,13 +452,28 @@ configuration, so a level is dropped or added according to the fallback model's
 capabilities. The setting is not a fine-tuning mechanism: provider weights never
 change.
 
-Role generation profiles live in `llm/generation.py`. Each non-basic role
-defines temperature, top-p, and top-k weights; `basic` deliberately leaves
-them unset. The client applies a profile only when the resolved model still
-honors sampling parameters. On Gemini 3.6+/4 and custom models the role
-therefore changes only the system prompt, and the CLI reports that limitation
-instead of pretending the weights took effect. The same capability check is
-re-applied to a fallback model.
+Role definitions live in `config/roles.py`. Each built-in role declares its
+canonical name, display label, menu description, prompt template, and prompt
+version; the role name list, prompt rendering, menu options, and argument
+validation all read from that catalog. Roles are prompt-only: no temperature,
+top-p, or top-k overrides are attached to a role, and model-side controls such
+as `thinking_level` remain global. Immediately before delivering a role,
+bump its `prompt_version` in the catalog.
+
+Role templates follow a shared structured contract while extending
+`base.jinja2`: a short mission, ordered priorities, output expectations, and
+role-specific boundaries. The base template holds the trusted core rules and
+states that role sections add priorities but never override them. Role
+fragments stay concise, avoid duplicating base policy or prescribing
+step-by-step reasoning, and remain separate from tool instructions and the
+delimited untrusted project context. Role changes swap only the system prompt.
+
+`evals/roles.py` provides an opt-in, versioned evaluation harness for role
+prompts. It combines deterministic checks for format, required elements, and
+refusal boundaries with optional rubric judging by a separate model. It runs
+as a dry-run plan by default without resolving credentials; live provider calls
+require an explicit `--live` flag, are never part of CI, and report pass/fail
+results with token usage and latency.
 
 Gemini 3 function-call parts can carry an opaque `thought_signature`.
 `ToolCallRequest` stores it outside `repr` and `_contents_from()` puts it back
@@ -554,10 +569,10 @@ from leaking into model requests.
 
 The `config` package owns typed configuration and instruction discovery:
 
-- `defaults.py` contains safe built-in defaults, including available roles,
-  thinking levels, and terminal themes; role sampling profiles live in
-  `llm/generation.py` because they are model-call policy rather than startup
-  configuration;
+- `defaults.py` contains safe built-in defaults, including thinking levels and
+  terminal themes, and derives available role names from the built-in catalog
+  in `roles.py`; that catalog owns each role's name, label, description,
+  template, and prompt version;
 - `settings.py` loads and validates settings with the precedence `environment
   variables > project configuration > global configuration > defaults`, and
   validates `role`, `thinking_level`, and `theme` against their registered

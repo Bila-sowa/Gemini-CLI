@@ -5,11 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from gemini_cli.config.defaults import (
-    AVAILABLE_ROLES,
-    AVAILABLE_THEMES,
-    AVAILABLE_THINKING_LEVELS,
-)
+from gemini_cli.config.defaults import AVAILABLE_THEMES, AVAILABLE_THINKING_LEVELS
+from gemini_cli.config.roles import role_definitions
 from gemini_cli.config.settings import Settings
 from gemini_cli.core.context_tracker import ContextWindowStatus
 from gemini_cli.llm import (
@@ -35,14 +32,6 @@ class RuntimeWithSettings(Protocol):
     @property
     def settings(self) -> Settings: ...
 
-
-ROLE_DESCRIPTIONS: dict[str, str] = {
-    "basic": "Fast, reliable help for everyday tasks.",
-    "code": "Built for coding and technical problem-solving.",
-    "creator": "Built for ideas, concepts, and creative direction.",
-    "analyser": "Built for analysis and clear insights.",
-    "poet": "For poetry, prose, and expressive writing.",
-}
 
 THEME_DESCRIPTIONS: dict[str, str] = {
     "dark": "Dark palette for low-light terminals.",
@@ -80,11 +69,11 @@ def role_options() -> tuple[MenuOption, ...]:
     """Selection entries for every configured role."""
     return tuple(
         MenuOption(
-            value=role,
-            label=f"Gemini {role.capitalize()}",
-            description=ROLE_DESCRIPTIONS.get(role, ""),
+            value=role.name,
+            label=role.display_name,
+            description=role.description,
         )
-        for role in AVAILABLE_ROLES
+        for role in role_definitions()
     )
 
 
@@ -202,7 +191,6 @@ def render_context_summary(
 __all__ = [
     "AUTH_DETAILS",
     "AUTH_OPTIONS",
-    "ROLE_DESCRIPTIONS",
     "THEME_DESCRIPTIONS",
     "THINKING_DESCRIPTIONS",
     "MenuOption",

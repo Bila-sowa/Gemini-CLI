@@ -2,34 +2,26 @@
 
 from __future__ import annotations
 
-from gemini_cli.cli.notices import role_weights_notice
+from gemini_cli.cli.notices import thinking_unavailable_notice
 
 
-def test_basic_role_has_no_weight_notice() -> None:
-    assert role_weights_notice("basic", "gemini-3.8-flash") is None
+def test_auto_thinking_level_has_no_notice() -> None:
+    assert thinking_unavailable_notice("gemini-3.8-flash", "auto") is None
 
 
-def test_modern_model_reports_inactive_role_weights() -> None:
-    notice = role_weights_notice("code", "gemini-3.8-flash")
-
-    assert notice is not None
-    assert "Role weights are inactive" in notice
-    assert "system prompt" in notice
+def test_supported_thinking_level_has_no_notice() -> None:
+    assert thinking_unavailable_notice("gemini-3.8-flash", "high") is None
 
 
-def test_legacy_model_has_no_weight_notice() -> None:
-    assert role_weights_notice("code", "gemini-3.5-flash") is None
-
-
-def test_provider_cautioned_model_returns_the_provider_warning() -> None:
-    notice = role_weights_notice("code", "gemini-3.1-pro-preview")
+def test_model_without_thinking_levels_reports_no_effect() -> None:
+    notice = thinking_unavailable_notice("gemini-2.5-flash", "high")
 
     assert notice is not None
-    assert "provider recommends temperature 1.0" in notice
+    assert "does not support thinking levels" in notice
 
 
-def test_custom_model_reports_inactive_role_weights() -> None:
-    notice = role_weights_notice("poet", "my-custom-model")
+def test_unsupported_level_on_supported_model_names_the_level() -> None:
+    notice = thinking_unavailable_notice("gemini-3.1-pro-preview", "minimal")
 
     assert notice is not None
-    assert "Role weights are inactive" in notice
+    assert "Thinking level 'minimal' is not supported" in notice

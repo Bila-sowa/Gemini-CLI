@@ -532,27 +532,23 @@ async def test_models_without_thinking_levels_omit_reasoning_effort(
     assert "extra_body" not in fake_sdk.completions.calls[0]
 
 
-async def test_sampling_parameters_are_sent_only_when_supported(
+@pytest.mark.parametrize(
+    ("model", "role"),
+    [
+        ("gemini-2.5-flash-lite", "code"),
+        ("gemini-3.8-flash", "poet"),
+    ],
+)
+async def test_roles_do_not_add_sampling_parameters(
     client: OpenAIClient,
     fake_sdk: FakeOpenAIClient,
+    model: str,
+    role: str,
 ) -> None:
+    """Roles are prompt-only on newer and legacy OpenAI-compatible models."""
     client._settings = client._settings.model_copy(
-        update={"model": "gemini-2.5-flash-lite", "role": "code"}
+        update={"model": model, "role": role}
     )
-
-    await _collect(client, [Message(role="user", content="go")])
-
-    call = fake_sdk.completions.calls[0]
-    assert call["temperature"] == pytest.approx(0.35)
-    assert call["top_p"] == pytest.approx(0.90)
-    assert call["extra_body"] == {"top_k": 20}
-
-
-async def test_sampling_parameters_are_omitted_for_newer_models(
-    client: OpenAIClient,
-    fake_sdk: FakeOpenAIClient,
-) -> None:
-    client._settings = client._settings.model_copy(update={"role": "code"})
 
     await _collect(client, [Message(role="user", content="go")])
 

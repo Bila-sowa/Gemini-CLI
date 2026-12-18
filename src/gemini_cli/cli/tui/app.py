@@ -21,7 +21,7 @@ from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
     parse_theme_argument,
 )
-from gemini_cli.cli.notices import role_weights_notice, thinking_unavailable_notice
+from gemini_cli.cli.notices import thinking_unavailable_notice
 from gemini_cli.cli.runtime import CliRuntime
 from gemini_cli.cli.session_controller import (
     ChoicePrompt,
@@ -246,7 +246,6 @@ class GeminiApp(App[None]):
         self._apply_theme()
         self._refresh_status()
         self._warn_if_thinking_unavailable()
-        self._warn_if_role_weights_inactive()
         self._write_assistant("Can I help you today?")
         self.query_one("#prompt", Input).focus()
 
@@ -361,15 +360,6 @@ class GeminiApp(App[None]):
         notice = thinking_unavailable_notice(
             self.runtime.settings.model,
             self.runtime.settings.thinking_level,
-        )
-        if notice is not None:
-            self._write_info(notice)
-
-    def _warn_if_role_weights_inactive(self) -> None:
-        """Explain why the current model does not apply the role weights."""
-        notice = role_weights_notice(
-            self.runtime.settings.role,
-            self.runtime.settings.model,
         )
         if notice is not None:
             self._write_info(notice)

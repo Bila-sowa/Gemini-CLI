@@ -22,7 +22,6 @@ from openai import AsyncOpenAI
 from gemini_cli.config import Settings
 from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
 from gemini_cli.llm.catalog import discovered_models
-from gemini_cli.llm.generation import GenerationProfile, get_generation_profile
 from gemini_cli.llm.models import (
     ModelInfo,
     ToolDefinition,
@@ -354,12 +353,6 @@ class OpenAIClient:
             return None
         return level
 
-    def _role_profile(self, model: ModelInfo) -> GenerationProfile:
-        """Return role weights only for models that still honor sampling."""
-        if not model.supports_sampling_params:
-            return GenerationProfile()
-        return get_generation_profile(self._settings.role)
-
     def _request_params(
         self,
         model: ModelInfo,
@@ -377,20 +370,9 @@ class OpenAIClient:
         if self._settings.max_output_tokens:
             params["max_tokens"] = self._settings.max_output_tokens
 
-        profile = self._role_profile(model)
-        if profile.temperature is not None:
-            params["temperature"] = profile.temperature
-        if profile.top_p is not None:
-            params["top_p"] = profile.top_p
-
-        extra_body: dict[str, Any] = {}
-        if profile.top_k is not None:
-            extra_body["top_k"] = profile.top_k
         effort = self._thinking_effort(model)
         if effort is not None:
-            extra_body["reasoning_effort"] = effort
-        if extra_body:
-            params["extra_body"] = extra_body
+            params["extra_body"] = {"reasoning_effort": effort}
         return params
 
     def _emit_call(

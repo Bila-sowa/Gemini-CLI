@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from gemini_cli import __version__
 from gemini_cli.auth.credentials_store import delete_api_key
-from gemini_cli.cli.notices import role_weights_notice, thinking_unavailable_notice
+from gemini_cli.cli.notices import thinking_unavailable_notice
 from gemini_cli.cli.runtime import CliRuntime, build_runtime
 from gemini_cli.cli.session_controller import (
     ChoicePrompt,
@@ -247,10 +247,6 @@ async def run_repl(
     )
     _write_notice(
         thinking_unavailable_notice(settings.model, settings.thinking_level),
-        diagnostic_write,
-    )
-    _write_notice(
-        role_weights_notice(settings.role, settings.model),
         diagnostic_write,
     )
     approval = approval_callback if is_interactive else None

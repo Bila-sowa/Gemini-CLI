@@ -56,6 +56,36 @@ uv run python -m gemini_cli --help
 Both entry points print the current package version prefixed with `v` (see
 `__version__` in `src/gemini_cli/__init__.py`).
 
+## Role prompt evaluation
+
+Built-in roles are prompt-only and versioned in
+`src/gemini_cli/config/roles.py`; model reasoning depth is controlled
+separately through thinking levels. A lightweight evaluation harness lives in
+`gemini_cli.evals.roles` and combines deterministic checks with optional rubric
+judging by another model.
+
+Start with a dry run. It prints the selected scenarios and planned call count,
+never resolves credentials, and makes no network requests:
+
+```bash
+uv run python -m gemini_cli.evals.roles
+uv run python -m gemini_cli.evals.roles --role code --model gemini-3.8-flash
+```
+
+Live model calls require an explicit `--live` flag, provider credentials, and
+may incur costs; they are never part of CI or the test suite:
+
+```bash
+uv run python -m gemini_cli.evals.roles --live --role code \
+  --model gemini-3.8-flash --trials 2
+uv run python -m gemini_cli.evals.roles --live --role all \
+  --model gemini-3.8-flash --judge-model gemini-3.5-flash --output json
+```
+
+Use `--prompt-version` to restrict scenarios to a role prompt version. Reports
+include deterministic check results, optional judge verdicts, token usage, and
+latency.
+
 ## MCP servers
 
 MCP configuration is user-owned and lives in `~/.gemini-cli/mcp.toml` by
