@@ -2,7 +2,7 @@
 
 A session owns everything that belongs to one conversation: ordered messages,
 assistant tool calls, tool observations, cumulative token usage, and the
-iteration counter used by the agent loop's guard rail.
+cumulative count of think-act-observe cycles.
 
 It deliberately reuses the LLM client's message types instead of defining a
 second conversation model. That keeps history replay exact: the same objects

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 
@@ -23,7 +24,15 @@ from gemini_cli.config.env_file import EnvFileError
 from gemini_cli.core.context_tracker import ContextWindowStatus
 from gemini_cli.core.session import Session
 from gemini_cli.core.streaming import AgentEvent, AgentEventType
+from gemini_cli.llm import ToolCallRequest
 from gemini_cli.sandbox.approval import ApprovalDecision
+from gemini_cli.tools.base import ToolResult
+
+
+@pytest.fixture(autouse=True)
+def _isolate_project_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never modify the checkout's real ``.env`` from presentation tests."""
+    monkeypatch.chdir(tmp_path)
 
 
 class FakeContext:
@@ -139,6 +148,30 @@ class FakeRuntime:
         self.closed = True
 
 
+def runtime_builder(
+    calls: list[tuple[str | None, str | None, str | None]],
+) -> Callable[..., object]:
+    """Build replacement runtimes and record requested overrides."""
+
+    async def fake_build(
+        settings: Settings,
+        *,
+        model: str | None = None,
+        role: str | None = None,
+        thinking: str | None = None,
+        approval_callback: object = None,
+    ) -> FakeRuntime:
+        del approval_callback
+        calls.append((model, role, thinking))
+        return FakeRuntime(
+            model=model or settings.model,
+            role=role or settings.role,
+            thinking=thinking or settings.thinking_level,
+        )
+
+    return fake_build
+
+
 def scripted_input(lines: Sequence[str]) -> Callable[[str], str]:
     iterator = iter(lines)
 
@@ -219,6 +252,229 @@ async def test_repl_turn_toggles_the_indicator_around_model_waits(
     assert done_states[-1] is False
 
 
+def _activity_events() -> list[AgentEvent]:
+    call = ToolCallRequest(
+        id="call-1",
+        name="fetch_url",
+        arguments={"url": "https://example.com"},
+    )
+    return [
+        AgentEvent(AgentEventType.THINKING, "planning"),
+        AgentEvent(AgentEventType.TEXT_CHUNK, "before "),
+        AgentEvent(
+            AgentEventType.TOOL_CALL_START,
+            call,
+            {"tool": "fetch_url", "call_id": "call-1"},
+        ),
+        AgentEvent(
+            AgentEventType.TOOL_CALL_END,
+            ToolResult(success=True, output="tool result"),
+            {"tool": "fetch_url", "call_id": "call-1", "status": "success"},
+        ),
+        AgentEvent(AgentEventType.TEXT_CHUNK, "after"),
+        AgentEvent(AgentEventType.DONE),
+    ]
+
+
+async def test_repl_does_not_print_thinking_or_tool_activity_in_interactive_mode() -> (
+    None
+):
+    runtime = FakeRuntime(_activity_events())
+    write, parts = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["hi", "/exit"]),
+        output=write,
+        interactive=True,
+    )
+
+    text = "".join(parts)
+    assert "before " in text
+    assert "after" in text
+    assert "planning" not in text
+    assert "Thinking:" not in text
+    assert "https://example.com" not in text
+    assert "tool result" not in text
+    assert "success" not in text
+
+
+async def test_repl_does_not_print_thinking_or_tools_without_tty() -> None:
+    runtime = FakeRuntime(_activity_events())
+    write, parts = collector()
+
+    await run_repl(runtime, input_func=scripted_input(["hi", "/exit"]), output=write)
+
+    text = "".join(parts)
+    assert "before " in text
+    assert "after" in text
+    assert "planning" not in text
+    assert "Thinking:" not in text
+    assert "https://example.com" not in text
+    assert "tool result" not in text
+    assert "success" not in text
+
+
+async def test_repl_routes_errors_away_from_primary_output() -> None:
+    runtime = FakeRuntime(
+        [
+            AgentEvent(AgentEventType.THINKING, "planning"),
+            AgentEvent(AgentEventType.TEXT_CHUNK, "answer"),
+            AgentEvent(AgentEventType.ERROR, "boom"),
+            AgentEvent(AgentEventType.DONE),
+        ]
+    )
+    write, primary = collector()
+    error_write, errors = collector()
+
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["hi", "/exit"]),
+        output=write,
+        error_output=error_write,
+        interactive=False,
+    )
+
+    assert "planning" not in "".join(primary)
+    assert "boom" not in "".join(primary)
+    assert "answer" in "".join(primary)
+    assert "Error: boom" in "".join(errors)
+
+
+async def test_repl_noninteractive_defaults_use_stderr_for_diagnostics(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = FakeRuntime(
+        [
+            AgentEvent(AgentEventType.THINKING, "planning"),
+            AgentEvent(AgentEventType.TEXT_CHUNK, "answer"),
+            AgentEvent(AgentEventType.ERROR, "boom"),
+            AgentEvent(AgentEventType.DONE),
+        ]
+    )
+
+    await run_repl(runtime, input_func=scripted_input(["hi", "/exit"]))
+
+    captured = capsys.readouterr()
+    assert "answer" in captured.out
+    assert "planning" not in captured.out
+    assert "boom" not in captured.out
+    assert "planning" not in captured.err
+    assert "Error: boom" in captured.err
+
+
+async def test_repl_ctrl_c_stops_the_model_stream_and_keeps_the_session() -> None:
+    gate = asyncio.Event()
+    runtime = FakeRuntime()
+    runtime.agent = GatedAgent(  # type: ignore[assignment]
+        [
+            gate,
+            AgentEvent(AgentEventType.TEXT_CHUNK, "partial"),
+            AgentEvent(AgentEventType.DONE),
+        ]
+    )
+    write, parts = collector()
+
+    async def trigger_stop() -> None:
+        await asyncio.sleep(0.05)
+        signal.raise_signal(signal.SIGINT)
+
+    trigger = asyncio.create_task(trigger_stop())
+    await repl_module._run_turn(
+        runtime,
+        Session(),
+        "hi",
+        write,
+        show_indicator=False,
+    )
+    await trigger
+
+    assert "Generation stopped." in "".join(parts)
+
+
+async def test_repl_continues_reading_after_ctrl_c_stops_a_turn() -> None:
+    gate = asyncio.Event()
+
+    class StopThenRespondAgent:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def refresh_context(self, session: Session) -> None:
+            del session
+
+        async def run(
+            self,
+            session: Session,
+            user_message: str,
+        ) -> AsyncIterator[AgentEvent]:
+            del session, user_message
+            self.calls += 1
+            if self.calls == 1:
+                await gate.wait()
+                return
+            yield AgentEvent(AgentEventType.TEXT_CHUNK, "second answer")
+            yield AgentEvent(AgentEventType.DONE)
+
+    agent = StopThenRespondAgent()
+    runtime = FakeRuntime()
+    runtime.agent = agent  # type: ignore[assignment]
+    write, parts = collector()
+
+    async def trigger_stop() -> None:
+        await asyncio.sleep(0.05)
+        signal.raise_signal(signal.SIGINT)
+
+    trigger = asyncio.create_task(trigger_stop())
+    await run_repl(
+        runtime,
+        input_func=scripted_input(["first", "second", "/exit"]),
+        output=write,
+    )
+    await trigger
+
+    text = "".join(parts)
+    assert agent.calls == 2
+    assert "Generation stopped." in text
+    assert "second answer" in text
+
+
+async def test_repl_ctrl_c_during_tools_stops_after_the_batch() -> None:
+    tool_gate = asyncio.Event()
+    next_model = asyncio.Event()
+    runtime = FakeRuntime()
+    runtime.agent = GatedAgent(  # type: ignore[assignment]
+        [
+            AgentEvent(AgentEventType.TOOL_CALL_START),
+            tool_gate,
+            AgentEvent(AgentEventType.TOOL_CALL_END),
+            next_model,
+            AgentEvent(AgentEventType.TEXT_CHUNK, "should not run"),
+            AgentEvent(AgentEventType.DONE),
+        ]
+    )
+    write, parts = collector()
+
+    async def trigger_stop() -> None:
+        await asyncio.sleep(0.05)
+        signal.raise_signal(signal.SIGINT)
+        await asyncio.sleep(0.02)
+        tool_gate.set()
+
+    trigger = asyncio.create_task(trigger_stop())
+    await repl_module._run_turn(
+        runtime,
+        Session(),
+        "hi",
+        write,
+        show_indicator=False,
+    )
+    await trigger
+
+    text = "".join(parts)
+    assert "Generation stopped." in text
+    assert "should not run" not in text
+
+
 async def test_repl_prints_errors() -> None:
     runtime = FakeRuntime(
         [
@@ -286,6 +542,27 @@ async def test_approval_denies_on_eof() -> None:
     decision = await callback.request_approval("run a tool", "write", "path: a")
 
     assert decision is ApprovalDecision.DENIED
+
+
+async def test_ctrl_c_during_approval_denies_and_requests_turn_stop() -> None:
+    def interrupt_input(_prompt: str) -> str:
+        signal.raise_signal(signal.SIGINT)
+        return "y"
+
+    callback = ConsoleApprovalCallback(input_func=interrupt_input)
+    runner = repl_module.TurnRunner(FakeAgent(), Session(), "hi")
+
+    with repl_module._sigint_requests_stop(runner, callback):
+        decision = await callback.request_approval(
+            "run a tool",
+            "write",
+            "path: a",
+        )
+    await asyncio.sleep(0)
+
+    assert decision is ApprovalDecision.DENIED
+    assert callback.input_active is False
+    assert runner.stop_requested is True
 
 
 def test_model_options_include_an_unregistered_current_model() -> None:
@@ -511,6 +788,45 @@ async def test_tui_escape_stops_an_active_model_request() -> None:
         assert any("Generation stopped." in line for line in app.transcript)
 
 
+async def test_tui_escape_during_initial_turn_mount_is_not_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from textual.containers import VerticalScroll
+
+    from gemini_cli.cli.tui.activity import AgentMessageView
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    runtime = FakeRuntime()
+    app = GeminiApp(runtime, waiting_delay=0)
+    gate = asyncio.Event()
+    entered_mount = asyncio.Event()
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        conversation = app.query_one("#conversation", VerticalScroll)
+        original_mount = conversation.mount
+
+        def delayed_mount(widget: object) -> object:
+            if not isinstance(widget, AgentMessageView):
+                return original_mount(widget)
+
+            async def mount_agent_view() -> object:
+                entered_mount.set()
+                await gate.wait()
+                return await original_mount(widget)
+
+            return mount_agent_view()
+
+        monkeypatch.setattr(conversation, "mount", delayed_mount)
+        await pilot.press("h", "i", "enter")
+        await entered_mount.wait()
+        await pilot.press("escape")
+        gate.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    assert any("Generation stopped." in line for line in app.transcript)
+
+
 async def test_tui_escape_during_tools_stops_after_the_batch() -> None:
     from textual.widgets import Input
 
@@ -629,6 +945,71 @@ async def test_approval_screen_denies_with_escape() -> None:
         await pilot.pause()
 
     assert results == [False]
+
+
+async def test_tui_escape_in_approval_requests_turn_stop() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.widgets import ApprovalScreen
+
+    class StopRunner:
+        tools_active = True
+        stop_requested = False
+
+        def request_stop(self) -> None:
+            self.stop_requested = True
+
+    runner = StopRunner()
+    app = GeminiApp(FakeRuntime())
+    results: list[bool | None] = []
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(
+            ApprovalScreen(
+                "run a tool",
+                "write",
+                "path: a",
+                stop_callback=runner.request_stop,
+            ),
+            callback=results.append,
+        )
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+
+    assert results == [False]
+    assert runner.stop_requested is True
+
+
+async def test_tui_approval_wires_the_active_turn_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    class StopRunner:
+        tools_active = True
+        stop_requested = False
+
+        def request_stop(self) -> None:
+            self.stop_requested = True
+
+    runner = StopRunner()
+    app = GeminiApp(FakeRuntime())
+    app._turn_runner = runner  # type: ignore[assignment]
+    captured: list[object] = []
+
+    async def fake_push_screen_wait(screen: object) -> bool:
+        captured.append(screen)
+        return False
+
+    monkeypatch.setattr(app, "push_screen_wait", fake_push_screen_wait)
+
+    async with app.run_test(size=(100, 30)):
+        approved = await app.request_approval("run", "write", "path: a")
+        stop_callback = captured[0]._stop_callback
+        stop_callback()
+
+    assert approved is False
+    assert runner.stop_requested is True
 
 
 async def test_approval_bridge_denies_without_app() -> None:
@@ -806,16 +1187,11 @@ async def test_tui_role_menu_calls_rebuild(
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
-    calls: list[tuple[str | None, str | None]] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> None:
-        calls.append((model, role))
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", "r", "o", "l", "e", "enter")
@@ -824,7 +1200,7 @@ async def test_tui_role_menu_calls_rebuild(
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert calls == [(None, "code")]
+    assert calls == [(None, "code", None)]
 
 
 async def test_tui_model_menu_persists_choice(
@@ -838,19 +1214,14 @@ async def test_tui_model_menu_persists_choice(
     app = GeminiApp(FakeRuntime())
     saved: list[tuple[Path, str, str]] = []
 
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        del model, role
-        return True
-
     def fake_set_env(path: Path, key: str, value: str) -> None:
         saved.append((path, key, value))
 
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
-    monkeypatch.setattr("gemini_cli.cli.tui.app.set_env_value", fake_set_env)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder([]),
+    )
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", "m", "o", "d", "e", "l", "enter")
@@ -874,19 +1245,14 @@ async def test_tui_role_menu_persists_choice(
     app = GeminiApp(FakeRuntime())
     saved: list[tuple[Path, str, str]] = []
 
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        del model, role
-        return True
-
     def fake_set_env(path: Path, key: str, value: str) -> None:
         saved.append((path, key, value))
 
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
-    monkeypatch.setattr("gemini_cli.cli.tui.app.set_env_value", fake_set_env)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder([]),
+    )
+    monkeypatch.setattr("gemini_cli.cli.session_controller.set_env_value", fake_set_env)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", "r", "o", "l", "e", "enter")
@@ -908,24 +1274,18 @@ async def test_tui_model_argument_rebuilds_and_persists(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     app = GeminiApp(FakeRuntime())
-    calls: list[tuple[str | None, str | None]] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        calls.append((model, role))
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"models", "space", *"gemini-4-argon", "enter")
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert calls == [("gemini-4-argon", None)]
+    assert calls == [("gemini-4-argon", None, None)]
     assert any("Model: gemini-4-argon" in line for line in app.transcript)
     assert "GEMINI_MODEL=gemini-4-argon" in (tmp_path / ".env").read_text()
 
@@ -936,17 +1296,11 @@ async def test_tui_model_argument_suggests_a_close_match(
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
-    calls: list[tuple[str | None, str | None]] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        calls.append((model, role))
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"model", "space", *"gemini-3.5-flash-lit", "enter")
@@ -968,24 +1322,18 @@ async def test_tui_role_argument_rebuilds_and_persists(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GEMINI_ROLE", raising=False)
     app = GeminiApp(FakeRuntime())
-    calls: list[tuple[str | None, str | None]] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        calls.append((model, role))
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"role", "space", *"code", "enter")
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert calls == [(None, "code")]
+    assert calls == [(None, "code", None)]
     assert any("Role: code" in line for line in app.transcript)
     assert "GEMINI_ROLE=code" in (tmp_path / ".env").read_text()
 
@@ -1066,18 +1414,10 @@ async def test_tui_role_change_warns_when_weights_are_inactive(
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime(model="gemini-3.8-flash"))
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        del model, thinking
-        app.runtime.settings = app.runtime.settings.model_copy(update={"role": role})
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder([]),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"role", "space", *"code", "enter")
@@ -1095,18 +1435,10 @@ async def test_tui_model_change_warns_when_weights_become_inactive(
 
     monkeypatch.chdir(tmp_path)
     app = GeminiApp(FakeRuntime(model="gemini-3.5-flash", role="code"))
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        del role, thinking
-        app.runtime.settings = app.runtime.settings.model_copy(update={"model": model})
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder([]),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"model", "space", *"gemini-3.8-flash", "enter")
@@ -1125,22 +1457,11 @@ async def test_tui_thinking_menu_rebuilds_and_persists(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
     app = GeminiApp(FakeRuntime())
-    calls: list[str | None] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        del model, role
-        calls.append(thinking)
-        app.runtime.settings = app.runtime.settings.model_copy(
-            update={"thinking_level": thinking}
-        )
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"thinking", "enter")
@@ -1149,7 +1470,7 @@ async def test_tui_thinking_menu_rebuilds_and_persists(
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert calls == ["minimal"]
+    assert calls == [(None, None, "minimal")]
     assert any("Thinking: minimal" in line for line in app.transcript)
     assert "GEMINI_THINKING_LEVEL=minimal" in (tmp_path / ".env").read_text()
 
@@ -1163,29 +1484,18 @@ async def test_tui_thinking_argument_rebuilds_and_persists(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
     app = GeminiApp(FakeRuntime())
-    calls: list[str | None] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        del model, role
-        calls.append(thinking)
-        app.runtime.settings = app.runtime.settings.model_copy(
-            update={"thinking_level": thinking}
-        )
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"thinking", "space", *"high", "enter")
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert calls == ["high"]
+    assert calls == [(None, None, "high")]
     assert any("Thinking: high" in line for line in app.transcript)
     assert "GEMINI_THINKING_LEVEL=high" in (tmp_path / ".env").read_text()
 
@@ -1196,19 +1506,11 @@ async def test_tui_thinking_argument_suggests_a_close_match(
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
-    calls: list[str | None] = []
-
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-        thinking: str | None = None,
-    ) -> bool:
-        del model, role
-        calls.append(thinking)
-        return True
-
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
+    calls: list[tuple[str | None, str | None, str | None]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder(calls),
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", *"thinking", "space", *"hihg", "enter")
@@ -1258,20 +1560,18 @@ async def test_tui_model_menu_reports_env_write_failure(
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     app = GeminiApp(FakeRuntime())
 
-    async def fake_rebuild(
-        *,
-        model: str | None = None,
-        role: str | None = None,
-    ) -> bool:
-        del model, role
-        return True
-
     def failing_set_env(path: Path, key: str, value: str) -> None:
         del path, key, value
         raise EnvFileError("read-only file")
 
-    monkeypatch.setattr(app, "_rebuild", fake_rebuild)
-    monkeypatch.setattr("gemini_cli.cli.tui.app.set_env_value", failing_set_env)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.build_runtime",
+        runtime_builder([]),
+    )
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.set_env_value",
+        failing_set_env,
+    )
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("slash", "m", "o", "d", "e", "l", "enter")
@@ -1318,7 +1618,7 @@ async def test_tui_reset_removes_the_stored_key(
 
     removed: list[bool] = []
     monkeypatch.setattr(
-        "gemini_cli.cli.tui.app.delete_api_key",
+        "gemini_cli.cli.session_controller.delete_api_key",
         lambda: removed.append(True),
     )
 
@@ -1537,6 +1837,9 @@ async def test_run_tui_uses_the_configured_theme(
         async def run_async(self) -> None:
             return None
 
+        async def close_runtime(self) -> None:
+            captured["closed"] = True
+
     monkeypatch.setattr(app_module, "GeminiApp", FakeApp)
     runtime = FakeRuntime()
     runtime.settings = Settings(_env_file=None, theme="light")
@@ -1545,6 +1848,7 @@ async def test_run_tui_uses_the_configured_theme(
 
     theme = captured["theme"]
     assert getattr(theme, "name", None) == "light"
+    assert captured["closed"] is True
 
 
 def test_menu_option_defaults() -> None:

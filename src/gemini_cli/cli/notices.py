@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from gemini_cli.config.defaults import AUTO_THINKING_LEVEL
 from gemini_cli.llm import (
     role_has_weights,
     sampling_warning_for,
     supports_sampling_params,
+    supports_thinking_level,
 )
 
 
@@ -26,4 +28,19 @@ def role_weights_notice(role: str, model: str) -> str | None:
     return sampling_warning_for(model)
 
 
-__all__ = ["role_weights_notice"]
+def thinking_unavailable_notice(model: str, level: str) -> str | None:
+    """Explain why a saved thinking level has no effect on *model*."""
+    if level == AUTO_THINKING_LEVEL or supports_thinking_level(model, level):
+        return None
+    if not supports_thinking_level(model):
+        return (
+            f"Model {model} does not support thinking levels; "
+            "the setting is saved but has no effect."
+        )
+    return (
+        f"Thinking level '{level}' is not supported by model {model}; "
+        "the setting is saved but has no effect."
+    )
+
+
+__all__ = ["role_weights_notice", "thinking_unavailable_notice"]

@@ -129,6 +129,17 @@ class Agent:
         self._context_tracker = context_tracker
         self._settings = settings
         self._system_prompt = system_prompt
+        self._active_tools = 0
+
+    @property
+    def tool_active(self) -> bool:
+        """Whether a tool is executing rather than merely being requested.
+
+        Tool-call events can arrive while the model stream is still open. The
+        interactive cancellation policy must not mistake that part of the model
+        stream for actual tool execution.
+        """
+        return self._active_tools > 0
 
     def refresh_context(self, session: Session) -> None:
         """Recompute context-window occupancy for *session*.
@@ -206,9 +217,12 @@ class Agent:
         ]
         tool_tokens = _tool_definition_tokens(tools)
         system_tokens = estimate_tokens(self._system_prompt)
+        # The guard applies to one user turn. The session keeps its cumulative
+        # count, history, and accounting across turns.
+        turn_iterations = 0
 
         while True:
-            if session.iteration_count >= self._settings.max_agent_iterations:
+            if turn_iterations >= self._settings.max_agent_iterations:
                 yield error_event(
                     "Reached the maximum number of agent iterations "
                     f"({self._settings.max_agent_iterations})."
@@ -271,6 +285,7 @@ class Agent:
                 assistant_recorded = True
                 session.update_usage(usage)
                 session.record_iteration()
+                turn_iterations += 1
 
                 if not calls:
                     # Include the completed answer in the status shown after the
@@ -295,45 +310,49 @@ class Agent:
         session: Session,
         call: ToolCallRequest,
     ) -> AsyncIterator[AgentEvent]:
+        self._active_tools += 1
         try:
-            tool = self._tool_registry.get(call.name)
-        except ToolNotFoundError as exc:
-            result = ToolResult(success=False, output="", error=_safe_error(exc))
-            session.add_tool_result(call.id, result)
-            yield tool_call_end(call, result, status="error")
-            return
+            try:
+                tool = self._tool_registry.get(call.name)
+            except ToolNotFoundError as exc:
+                result = ToolResult(success=False, output="", error=_safe_error(exc))
+                session.add_tool_result(call.id, result)
+                yield tool_call_end(call, result, status="error")
+                return
 
-        try:
-            decision = await self._approval_manager.check(
-                call.name,
-                tool.risk_level,
-                call.arguments,
+            try:
+                decision = await self._approval_manager.check(
+                    call.name,
+                    tool.risk_level,
+                    call.arguments,
+                )
+            except ApprovalUnavailableError:
+                result = ToolResult(
+                    success=False,
+                    output="",
+                    error=_APPROVAL_UNAVAILABLE_MESSAGE,
+                )
+                session.add_tool_result(call.id, result)
+                yield tool_call_end(call, result, status="denied")
+                return
+
+            if decision is ApprovalDecision.DENIED:
+                logger.info("Tool call %s was denied by the user.", call.name)
+                result = ToolResult(success=False, output="", error=_DENIED_MESSAGE)
+                session.add_tool_result(call.id, result)
+                yield tool_call_end(call, result, status="denied")
+                return
+
+            logger.debug("Executing tool %s", call.name)
+            result = await self._tool_registry.dispatch(call.name, call.arguments)
+            session.add_tool_result(call.id, result)
+            yield tool_call_end(
+                call,
+                result,
+                status="success" if result.success else "error",
             )
-        except ApprovalUnavailableError:
-            result = ToolResult(
-                success=False,
-                output="",
-                error=_APPROVAL_UNAVAILABLE_MESSAGE,
-            )
-            session.add_tool_result(call.id, result)
-            yield tool_call_end(call, result, status="denied")
-            return
-
-        if decision is ApprovalDecision.DENIED:
-            logger.info("Tool call %s was denied by the user.", call.name)
-            result = ToolResult(success=False, output="", error=_DENIED_MESSAGE)
-            session.add_tool_result(call.id, result)
-            yield tool_call_end(call, result, status="denied")
-            return
-
-        logger.debug("Executing tool %s", call.name)
-        result = await self._tool_registry.dispatch(call.name, call.arguments)
-        session.add_tool_result(call.id, result)
-        yield tool_call_end(
-            call,
-            result,
-            status="success" if result.success else "error",
-        )
+        finally:
+            self._active_tools -= 1
 
 
 __all__ = ["Agent", "ChatClient"]
