@@ -2090,15 +2090,18 @@ implements the mockups in `documentation/ui/model/`:
   navigation and Escape cancellation;
 - `/help`, `/clear`, `/quota`, `/theme`, `/reset`, `/exit`, and `/quit`;
 - a `QuotaPanel` with colored five-hour and weekly bars;
-- dark and light palettes switched at runtime with `/theme`.
+- dark and light palettes switched at runtime with `/theme`;
+- a compact responsive layout for narrow or short terminals that hides the
+  wordmark and role footer, uses one status line, and bounds modal dimensions.
 
 `chat` launches the TUI on an interactive terminal. `--no-tui`, pipes, and CI
 use the plain line interface in `tui/repl.py`, which shares session commands
 with the TUI through numbered text choices and keeps `/theme` full-screen-only.
 
 Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
-`run_test()` pilot; `tests/unit/cli/test_slash_commands.py` covers parsing and
-line-mode dispatch.
+`run_test()` pilot; `tests/unit/cli/test_tui_layout.py` covers compact
+breakpoints, resize behavior, and bounded modals;
+`tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
   without one.
@@ -2107,6 +2110,7 @@ line-mode dispatch.
 - [x] Sensitive tools open a modal Approve/Deny screen.
 - [x] Role, model, and auth menus navigate with arrows and cancel with Escape.
 - [x] `/quota` shows colored bars; `/theme` switches dark and light.
+- [x] Small terminals use the compact layout and bounded modals.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

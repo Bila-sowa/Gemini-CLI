@@ -224,6 +224,10 @@ The `cli` package is an adapter between users and the application core:
 - `tui/clipboard.py` copies code blocks and finished mouse selections through
   native desktop helpers and saves a private fallback file when neither a
   helper nor OSC 52 is available;
+- `tui/layout.py` derives compact-mode breakpoints from the terminal size;
+  narrow or short viewports hide the wordmark and role footer, render the
+  status bar as one line, bound the context panel, and keep modal widths and
+  heights relative to the screen;
 - `tui/widgets.py` contains the logo, status bar, message view, context panel,
   approval modal, and selection menu;
 - `tui/repl.py` is the plain line interface for `--no-tui`, pipes, and CI.

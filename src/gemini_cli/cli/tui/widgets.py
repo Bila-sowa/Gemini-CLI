@@ -54,6 +54,13 @@ class StatusBar(Static):
     def __init__(self) -> None:
         super().__init__(id="status")
         self._plain = ""
+        self._compact = False
+        self._model = ""
+        self._thinking = "auto"
+        self._used_tokens = 0
+        self._budget_tokens = 0
+        self._percentage = 0.0
+        self._theme = DEFAULT_THEME
         self.update_status(
             model="",
             thinking="auto",
@@ -67,6 +74,18 @@ class StatusBar(Static):
         """Plain-text form used by tests and logs."""
         return self._plain
 
+    @property
+    def compact(self) -> bool:
+        """Whether the status is rendered as a single compact line."""
+        return self._compact
+
+    def set_compact(self, compact: bool) -> None:
+        """Switch between the full and compact status line."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self._render_status()
+
     def update_status(
         self,
         *,
@@ -77,22 +96,45 @@ class StatusBar(Static):
         percentage: float,
         theme: Theme = DEFAULT_THEME,
     ) -> None:
+        self._model = model
+        self._thinking = thinking
+        self._used_tokens = used_tokens
+        self._budget_tokens = budget_tokens
+        self._percentage = percentage
+        self._theme = theme
+        self._render_status()
+
+    def _render_status(self) -> None:
+        theme = self._theme
+        thinking_style = theme.muted if self._thinking == "n/a" else theme.accent
+        if self._compact:
+            self._plain = (
+                f"{self._model} • {self._thinking}    context: {self._percentage:.1f}%"
+            )
+            text = Text()
+            text.append(f"{self._model} • ", style=theme.accent)
+            text.append(self._thinking, style=thinking_style)
+            text.append("    context: ", style=theme.muted)
+            text.append(f"{self._percentage:.1f}%", style=theme.warning)
+            self.update(text)
+            return
+
         context = (
-            f"{compact_tokens(used_tokens)}/{compact_tokens(budget_tokens)} "
-            f"({percentage:.1f}%)"
+            f"{compact_tokens(self._used_tokens)}/"
+            f"{compact_tokens(self._budget_tokens)} "
+            f"({self._percentage:.1f}%)"
         )
         self._plain = (
-            f">_  version: v{__version__}    model: {model} • {thinking}    "
-            f"context: {context}"
+            f">_  version: v{__version__}    model: {self._model} • "
+            f"{self._thinking}    context: {context}"
         )
         text = Text()
         text.append(">_  ", style=theme.accent)
         text.append("version: ", style=theme.muted)
         text.append(f"v{__version__}    ", style=theme.foreground)
         text.append("model: ", style=theme.muted)
-        text.append(f"{model} • ", style=theme.accent)
-        thinking_style = theme.muted if thinking == "n/a" else theme.accent
-        text.append(f"{thinking}    ", style=thinking_style)
+        text.append(f"{self._model} • ", style=theme.accent)
+        text.append(f"{self._thinking}    ", style=thinking_style)
         text.append("context: ", style=theme.muted)
         text.append(context, style=theme.warning)
         self.update(text)

@@ -199,7 +199,9 @@ with `uv run` when using the local checkout.
   Non-interactive runs fail closed when a tool needs approval.
 - **Rich terminal workflow.** Streaming GitHub-flavored Markdown, collapsible
   thought and tool activity, estimated context-window usage, dark/light themes,
-  code copying, and Escape cancellation are built into the TUI.
+  code copying, and Escape cancellation are built into the TUI. On narrow or
+  short terminals the TUI switches to a compact layout that hides the wordmark
+  and footer, keeps a single-line status bar, and bounds menus to the viewport.
 - **Provider-aware models.** Automatic Google/OpenRouter detection, live model
   discovery with provider metadata, thinking levels, and session token
   accounting.

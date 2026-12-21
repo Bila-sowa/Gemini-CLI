@@ -46,6 +46,7 @@ from gemini_cli.cli.tui.clipboard import (
     SELECTION_FALLBACK_FILE_NAME,
     copy_with_feedback,
 )
+from gemini_cli.cli.tui.layout import viewport_layout
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
 from gemini_cli.cli.tui.themes import (
     DEFAULT_THEME,
@@ -103,9 +104,18 @@ class GeminiApp(App[None]):
         height: 6;
         margin: 1 1 0 1;
     }
+    Screen.compact #logo, Screen.hide-logo #logo {
+        display: none;
+    }
     #status {
         height: 3;
         border: round $primary 30%;
+        padding: 0 1;
+        margin: 0 1;
+    }
+    Screen.compact #status {
+        height: 1;
+        border: none;
         padding: 0 1;
         margin: 0 1;
     }
@@ -137,16 +147,28 @@ class GeminiApp(App[None]):
         height: 1;
         margin: 0 1;
     }
+    Screen.compact #footer {
+        display: none;
+    }
     ApprovalScreen {
         align: center middle;
         background: $background;
     }
     #approval {
-        width: 72;
+        width: 90%;
+        max-width: 72;
         height: auto;
+        max-height: 85%;
         border: round $primary 30%;
         background: $surface;
         padding: 1 2;
+    }
+    Screen.compact #approval {
+        padding: 0 1;
+    }
+    Screen.compact #approval-details {
+        max-height: 5;
+        overflow-y: auto;
     }
     #approval-title {
         height: auto;
@@ -157,6 +179,8 @@ class GeminiApp(App[None]):
     }
     #approval-details {
         height: auto;
+        max-height: 8;
+        overflow-y: auto;
         margin-bottom: 1;
     }
     #approval-buttons {
@@ -173,17 +197,26 @@ class GeminiApp(App[None]):
         padding: 0 1;
         margin: 0 1;
     }
+    Screen.compact #context {
+        max-height: 8;
+        overflow-y: auto;
+        background: $surface;
+    }
     MenuScreen {
         align: center middle;
         background: $background;
     }
     #menu {
-        width: 84;
+        width: 90%;
+        max-width: 84;
         height: auto;
-        max-height: 24;
+        max-height: 85%;
         border: round $primary 30%;
         background: $surface;
         padding: 1 2;
+    }
+    Screen.compact #menu {
+        padding: 0 1;
     }
     #menu-title {
         height: auto;
@@ -193,6 +226,9 @@ class GeminiApp(App[None]):
         height: auto;
         max-height: 18;
         background: $surface;
+    }
+    Screen.compact #menu-list {
+        max-height: 10;
     }
     """
 
@@ -244,10 +280,24 @@ class GeminiApp(App[None]):
         for theme in THEMES.values():
             self.register_theme(to_textual_theme(theme))
         self._apply_theme()
+        self._apply_viewport_layout(self.size.width, self.size.height)
         self._refresh_status()
         self._warn_if_thinking_unavailable()
         self._write_assistant("Can I help you today?")
         self.query_one("#prompt", Input).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        """Recompute compact layout classes when the terminal is resized."""
+        if not self.screen.is_mounted:
+            return
+        self._apply_viewport_layout(event.size.width, event.size.height)
+
+    def _apply_viewport_layout(self, width: int, height: int) -> None:
+        layout = viewport_layout(width, height)
+        screen = self.screen
+        screen.set_class(layout.compact, "compact")
+        screen.set_class(not layout.show_logo, "hide-logo")
+        self.query_one(StatusBar).set_compact(layout.compact)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         message = event.value.strip()
