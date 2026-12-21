@@ -235,6 +235,11 @@ The `cli` package is an adapter between users and the application core:
   `slash_commands.py`, which uses the shared command registry for canonical
   names, aliases, descriptions, fullscreen availability, and static argument
   choices; the popup overlays the conversation without changing its height;
+- `tui/palette.py` defines the curated actions exposed through Textual's
+  built-in `Ctrl+P` command palette. The app supplies them via
+  `get_system_commands()`, replacing Textual's default system commands
+  (screenshot, maximize, keys, quit) with UI actions and adapters over the
+  existing slash-command handlers;
 - `tui/layout.py` derives compact-mode breakpoints from the terminal size;
   narrow or short viewports shorten the status line, bound overlay content, and
   keep modal widths and heights relative to the screen;
@@ -283,6 +288,13 @@ any turn-stop handling. `Enter` continues to submit exactly what was typed so
 a suggestion is never executed accidentally. Suggestions are hidden for
 multi-line text, non-command input, while the caret is not at the end, and
 while a turn is active; compact viewports show fewer rows.
+
+The `Ctrl+P` command palette is available from the main workspace and is
+blocked while another modal is open. It reuses the existing slash-command
+handlers for model, role, thinking level, theme, and authentication, and adds
+focus mode, workspace details, and command help. Destructive operations
+(`/clear`, `/reset`) are intentionally not exposed. During an active turn only
+the non-mutating UI actions remain in the palette.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses

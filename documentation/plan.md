@@ -2093,6 +2093,8 @@ implements the mockups in `documentation/ui/model/`:
   overlay with context usage, role, model, theme, and shortcuts;
 - slash-command autocomplete above the prompt with `Up`/`Down` navigation,
   `Tab` acceptance, `Esc` dismissal, and static argument suggestions;
+- a curated `Ctrl+P` command palette for UI actions and safe session commands,
+  guarded while modals are open or a turn is active;
 - `/help`, `/clear`, `/quota`, `/theme`, `/reset`, `/exit`, and `/quit`;
 - a `QuotaPanel` with colored five-hour and weekly bars;
 - dark and light palettes switched at runtime with `/theme`;
@@ -2112,6 +2114,8 @@ focus mode, overlay panels, and focus restoration;
 caps, compact sizing, and empty input;
 `tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,
 the popup overlay, keyboard navigation, and compact limits;
+`tests/unit/cli/test_tui_palette.py` covers curated actions, `Ctrl+P`
+navigation, existing session flows, modal blocking, and active-turn safety;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2126,6 +2130,8 @@ the popup overlay, keyboard navigation, and compact limits;
 - [x] The prompt supports auto-growing multiline input with bounded height.
 - [x] Slash commands and static argument choices autocomplete without
   changing Enter-to-submit behavior.
+- [x] `Ctrl+P` opens the curated command palette with safe active-turn
+  behavior.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

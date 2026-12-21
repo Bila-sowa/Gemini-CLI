@@ -170,7 +170,10 @@ that report it separately). Typing `/` opens command suggestions above the
 prompt: `Up`/`Down` selects, `Tab` completes the highlighted command or static
 argument choice, and `Esc` dismisses the popup without clearing the input.
 `Enter` still sends the typed text instead of executing a highlighted
-suggestion. Line mode streams only the assistant's answer text; thinking and
+suggestion. `Ctrl+P` opens a searchable command palette for focus mode,
+workspace details, command help, and safe session commands such as `/model`,
+`/role`, and `/thinking`; during an active turn it only offers the non-mutating
+UI actions. Line mode streams only the assistant's answer text; thinking and
 tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
 current turn without ending the session. `/theme` is available only in the
 full-screen UI. Non-interactive input never waits for a menu or approval
@@ -207,8 +210,10 @@ with `uv run` when using the local checkout.
   cancellation; only the presentation differs.
   Non-interactive runs fail closed when a tool needs approval.
 - **Rich terminal workflow.** A conversation-first layout, focus mode,
-  collapsible panels, slash-command autocomplete with argument suggestions,
-  streaming GitHub-flavored Markdown, collapsible thought and tool activity,
+  on-demand overlay panels, slash-command autocomplete with argument
+  suggestions, a curated `Ctrl+P` command palette, streaming GitHub-flavored
+  Markdown,
+  collapsible thought and tool activity,
   estimated context-window usage, dark/light themes, code copying, and Escape
   cancellation are built into the TUI. The single-line
   status bar stays above the transcript, shrinks to model, thinking level, and

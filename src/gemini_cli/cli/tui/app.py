@@ -9,14 +9,15 @@ calls open a modal confirmation screen.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from typing import Any, ClassVar, Literal
 
 from rich.text import Text
 from textual import events
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
-from textual.screen import ModalScreen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import TextArea
 
 from gemini_cli.cli.command_arguments import (
@@ -55,6 +56,7 @@ from gemini_cli.cli.tui.completion import SlashCompletionMenu
 from gemini_cli.cli.tui.composer import TuiComposer
 from gemini_cli.cli.tui.layout import viewport_layout
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
+from gemini_cli.cli.tui.palette import build_palette_actions
 from gemini_cli.cli.tui.themes import (
     DEFAULT_THEME,
     THEMES,
@@ -812,6 +814,32 @@ class GeminiApp(App[None]):
         self.screen.set_class(self._focus_mode, "focus-mode")
         self.query_one("#prompt", TuiComposer).focus()
         self._scroll_to_end()
+
+    def action_command_palette(self) -> None:
+        """Open the curated palette from the main workspace only."""
+        if self._has_open_panel():
+            return
+        self._hide_completions()
+        super().action_command_palette()
+
+    def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
+        """Yield curated palette actions and guard session changes mid-turn."""
+        del screen
+        actions = build_palette_actions(
+            toggle_focus_mode=self.action_toggle_focus_mode,
+            show_workspace=lambda: self.action_show_workspace(),
+            show_help=self.action_show_help,
+            run_slash=self._run_slash_from_palette,
+        )
+        for action in actions:
+            if self._turn_active and not action.safe_during_turn:
+                continue
+            yield SystemCommand(action.title, action.help, action.callback)
+
+    def _run_slash_from_palette(self, message: str) -> None:
+        if self._turn_active:
+            return
+        self.run_worker(self._handle_slash(message), group="ui", exclusive=True)
 
     def action_stop_generation(self) -> None:
         """Stop the active turn when Escape is pressed outside a modal."""
