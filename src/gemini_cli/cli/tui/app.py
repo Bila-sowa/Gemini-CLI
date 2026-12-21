@@ -17,7 +17,6 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Input
 
 from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
@@ -49,6 +48,7 @@ from gemini_cli.cli.tui.clipboard import (
     SELECTION_FALLBACK_FILE_NAME,
     copy_with_feedback,
 )
+from gemini_cli.cli.tui.composer import TuiComposer
 from gemini_cli.cli.tui.layout import viewport_layout
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
 from gemini_cli.cli.tui.themes import (
@@ -129,9 +129,20 @@ class GeminiApp(App[None]):
         margin: 0 0 0 0;
     }
     #prompt {
+        height: auto;
+        min-height: 3;
+        max-height: 9;
         border: round $primary 30%;
         margin: 0 1;
+        padding: 0 1;
         background: $background;
+        color: $text;
+    }
+    #prompt:focus {
+        border: round $primary;
+    }
+    Screen.compact #prompt {
+        max-height: 5;
     }
     #prompt:disabled {
         opacity: 60%;
@@ -277,7 +288,7 @@ class GeminiApp(App[None]):
     def compose(self) -> ComposeResult:
         yield StatusBar()
         yield VerticalScroll(id="conversation")
-        yield Input(placeholder=DEFAULT_PROMPT_PLACEHOLDER, id="prompt")
+        yield TuiComposer(placeholder=DEFAULT_PROMPT_PLACEHOLDER, id="prompt")
 
     def on_mount(self) -> None:
         for theme in THEMES.values():
@@ -287,7 +298,7 @@ class GeminiApp(App[None]):
         self._refresh_status()
         self._warn_if_thinking_unavailable()
         self._write_assistant("Can I help you today?")
-        self.query_one("#prompt", Input).focus()
+        self.query_one("#prompt", TuiComposer).focus()
 
     def on_resize(self, event: events.Resize) -> None:
         """Recompute compact layout classes when the terminal is resized."""
@@ -302,9 +313,9 @@ class GeminiApp(App[None]):
         screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    def on_tui_composer_submitted(self, event: TuiComposer.Submitted) -> None:
         message = event.value.strip()
-        self.query_one("#prompt", Input).value = ""
+        event.composer.value = ""
         if not message:
             return
         self._write_user(message)
@@ -427,7 +438,7 @@ class GeminiApp(App[None]):
         await self._set_theme(value)
 
     async def _run_turn(self, message: str) -> None:
-        prompt = self.query_one("#prompt", Input)
+        prompt = self.query_one("#prompt", TuiComposer)
         prompt.disabled = True
         self._turn_active = True
         prompt.placeholder = STOP_PROMPT_PLACEHOLDER
@@ -655,7 +666,7 @@ class GeminiApp(App[None]):
         """Hide the remaining chrome while keeping conversation and prompt."""
         self._focus_mode = not self._focus_mode
         self.screen.set_class(self._focus_mode, "focus-mode")
-        self.query_one("#prompt", Input).focus()
+        self.query_one("#prompt", TuiComposer).focus()
         self._scroll_to_end()
 
     def action_stop_generation(self) -> None:
@@ -667,7 +678,7 @@ class GeminiApp(App[None]):
         runner = self._turn_runner
         if runner is None or runner.stop_requested:
             return
-        prompt = self.query_one("#prompt", Input)
+        prompt = self.query_one("#prompt", TuiComposer)
         if runner.tools_active:
             prompt.placeholder = STOPPING_TOOLS_PROMPT_PLACEHOLDER
         else:

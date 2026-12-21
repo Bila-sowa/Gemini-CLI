@@ -92,15 +92,14 @@ async def test_resize_updates_compact_layout() -> None:
 
 
 async def test_compact_workspace_panel_stays_within_viewport() -> None:
-    from textual.widgets import Input
-
     from gemini_cli.cli.tui.app import GeminiApp
+    from gemini_cli.cli.tui.composer import TuiComposer
 
     app = GeminiApp(FakeRuntime())
 
     async with app.run_test(size=(60, 20)) as pilot:
         await pilot.pause()
-        prompt = app.query_one("#prompt", Input)
+        prompt = app.query_one("#prompt", TuiComposer)
         prompt.value = "/context"
         await pilot.press("enter")
         await app.workers.wait_for_complete()

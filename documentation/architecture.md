@@ -226,6 +226,10 @@ The `cli` package is an adapter between users and the application core:
 - `tui/clipboard.py` copies code blocks and finished mouse selections through
   native desktop helpers and saves a private fallback file when neither a
   helper nor OSC 52 is available;
+- `tui/composer.py` provides the auto-growing multiline prompt on top of
+  Textual's `TextArea`. `Enter` submits, `Ctrl+J` inserts a newline (and
+  `Shift+Enter` where the terminal reports it), and CSS bounds the composer
+  height on roomy and compact viewports;
 - `tui/layout.py` derives compact-mode breakpoints from the terminal size;
   narrow or short viewports shorten the status line, bound overlay content, and
   keep modal widths and heights relative to the screen;

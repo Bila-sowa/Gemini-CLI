@@ -164,7 +164,10 @@ an interactive terminal, and accept explicit arguments in every mode;
 methods. In the full-screen TUI, `F1` opens the command and shortcut help,
 `F2` toggles focus mode (hiding the status line), and `F3` or `/context` opens
 the workspace overlay with context usage, role, model, theme, and shortcuts.
-Line mode streams only the assistant's answer text; thinking and
+The prompt grows from one to several lines as needed; `Enter` sends the
+message and `Ctrl+J` inserts a newline (as does `Shift+Enter` on terminals
+that report it separately). Line mode streams only the assistant's answer
+text; thinking and
 tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
 current turn without ending the session. `/theme` is available only in the
 full-screen UI. Non-interactive input never waits for a menu or approval

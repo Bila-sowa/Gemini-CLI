@@ -2083,7 +2083,8 @@ implements the mockups in `documentation/ui/model/`:
 
 - conversation-first layout with a single-line status bar (version, model,
   thinking level, and context usage), scrollable conversation with `User:` /
-  `✦:` prefixes, and bordered input;
+  `✦:` prefixes, and an auto-growing multiline composer (`Enter` sends,
+  `Ctrl+J` inserts a newline);
 - streaming assistant text, red errors, and a modal `ApprovalScreen` for
   sensitive tool calls;
 - a modal `MenuScreen` for `/role`, `/model`, and `/auth` with arrow
@@ -2105,6 +2106,8 @@ Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 breakpoints, resize behavior, and bounded modals;
 `tests/unit/cli/test_tui_workspace.py` covers the conversation-first shell,
 focus mode, overlay panels, and focus restoration;
+`tests/unit/cli/test_tui_composer.py` covers multiline submission, growth
+caps, compact sizing, and empty input;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2116,6 +2119,7 @@ focus mode, overlay panels, and focus restoration;
 - [x] `/quota` shows colored bars; `/theme` switches dark and light.
 - [x] Small terminals use the compact layout and bounded modals.
 - [x] Focus mode and overlay panels keep the conversation primary.
+- [x] The prompt supports auto-growing multiline input with bounded height.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

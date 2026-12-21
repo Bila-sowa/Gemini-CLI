@@ -760,13 +760,12 @@ async def test_tui_waiting_indicator_tracks_only_model_requests() -> None:
 
 
 async def test_tui_escape_stops_an_active_model_request() -> None:
-    from textual.widgets import Input
-
     from gemini_cli.cli.tui.app import (
         DEFAULT_PROMPT_PLACEHOLDER,
         STOP_PROMPT_PLACEHOLDER,
         GeminiApp,
     )
+    from gemini_cli.cli.tui.composer import TuiComposer
 
     gate = asyncio.Event()
     runtime = FakeRuntime()
@@ -782,7 +781,7 @@ async def test_tui_escape_stops_an_active_model_request() -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.press("h", "i", "enter")
         await pilot.pause(0.1)
-        prompt = app.query_one("#prompt", Input)
+        prompt = app.query_one("#prompt", TuiComposer)
         assert prompt.placeholder == STOP_PROMPT_PLACEHOLDER
 
         await pilot.press("escape")
@@ -834,13 +833,12 @@ async def test_tui_escape_during_initial_turn_mount_is_not_lost(
 
 
 async def test_tui_escape_during_tools_stops_after_the_batch() -> None:
-    from textual.widgets import Input
-
     from gemini_cli.cli.tui.app import (
         DEFAULT_PROMPT_PLACEHOLDER,
         STOPPING_TOOLS_PROMPT_PLACEHOLDER,
         GeminiApp,
     )
+    from gemini_cli.cli.tui.composer import TuiComposer
 
     tools_done = asyncio.Event()
     next_request = asyncio.Event()
@@ -862,7 +860,7 @@ async def test_tui_escape_during_tools_stops_after_the_batch() -> None:
 
         await pilot.press("escape")
         await pilot.pause(0.1)
-        prompt = app.query_one("#prompt", Input)
+        prompt = app.query_one("#prompt", TuiComposer)
         assert prompt.placeholder == STOPPING_TOOLS_PROMPT_PLACEHOLDER
         assert prompt.disabled is True
 
