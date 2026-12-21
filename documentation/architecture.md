@@ -214,10 +214,13 @@ The `cli` package is an adapter between users and the application core:
 - `commands/mcp.py` lists, adds, removes, and probes configured MCP servers;
   MCP configuration is user-owned data and does not require API credentials;
 - `tui/app.py` is the full-screen Textual application: a conversation-first
-  layout with a single-line status bar (version, model, thinking level, and
-  context usage), scrollable conversation, and prompt. `F1` opens command and
-  shortcut help, `F2` toggles focus mode, `F3` or `/context` opens the
-  workspace overlay, and `Esc` stops the active turn outside modals;
+  layout with a padded rounded status bar (version, model, thinking level,
+  and context usage), a scrollable conversation whose first item is the
+  `GEMINI CLI` wordmark, and a prompt. The wordmark scrolls with the
+  transcript and is restored after `/clear`; the status bar starts beneath it
+  and sticks to the top of the conversation while scrolling. `F1` opens
+  command and shortcut help, `F2` toggles focus mode, `F3` or `/context` opens
+  the workspace overlay, and `Esc` stops the active turn outside modals;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
@@ -240,12 +243,15 @@ The `cli` package is an adapter between users and the application core:
   `get_system_commands()`, replacing Textual's default system commands
   (screenshot, maximize, keys, quit) with UI actions and adapters over the
   existing slash-command handlers;
-- `tui/layout.py` derives compact-mode breakpoints from the terminal size;
-  narrow or short viewports shorten the status line, bound overlay content, and
-  keep modal widths and heights relative to the screen;
-- `tui/widgets.py` contains the legacy logo, role bar, and context widgets kept
-  for compatibility, the status bar, message view, help/workspace
-  `PanelScreen`, approval modal, and selection menu;
+- `tui/layout.py` derives compact-mode breakpoints and wordmark visibility
+  from the terminal size; narrow or short viewports shorten the status line,
+  bound overlay content, and keep modal widths and heights relative to the
+  screen, while the wordmark is hidden only below the width needed for its
+  artwork;
+- `tui/widgets.py` contains the logo, status bar, scroll-aware
+  `ConversationView`, message view, help/workspace `PanelScreen`, approval
+  modal, selection menu, and legacy role bar/context widgets kept for
+  compatibility;
 - `tui/repl.py` is the plain line interface for `--no-tui`, pipes, and CI.
   It invokes the same session controller as the TUI, renders selections as
   numbered text prompts on an interactive terminal, and requires explicit
@@ -258,10 +264,14 @@ The `cli` package is an adapter between users and the application core:
 
 The TUI streams agent events into the conversation, opens a modal confirmation
 for sensitive tool calls, and uses modal menus for role, model, thinking level,
-and authentication selection. Context usage, active role, thinking level, and
-theme are shown on demand in the workspace overlay, and modal overlays inherit
-the active compact layout and return focus to the prompt when closed. The line
-interface uses the same controller and
+and authentication selection. The wordmark lives inside the scrolling
+transcript rather than staying pinned to the screen. The status bar is an
+overlay that follows its flow spacer below the wordmark and clamps to the top
+of the conversation once that spacer scrolls past the viewport, giving a
+sticky header with a rounded frame and padded spacing. Context usage, active
+role, thinking level, and theme are shown on demand in the workspace overlay, and
+modal overlays inherit the active compact layout and return focus to the prompt
+when closed. The line interface uses the same controller and
 operation set: on an interactive terminal the same commands open numbered text
 choices, `/context` prints a plain-text snapshot, and `/auth` describes the
 available methods. Line mode streams only the assistant's answer text;

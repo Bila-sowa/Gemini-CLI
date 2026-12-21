@@ -18,7 +18,7 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen, Screen
-from textual.widgets import TextArea
+from textual.widgets import Static, TextArea
 
 from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
@@ -66,6 +66,8 @@ from gemini_cli.cli.tui.themes import (
 )
 from gemini_cli.cli.tui.widgets import (
     ApprovalScreen,
+    ConversationView,
+    Logo,
     MenuScreen,
     MessageView,
     PanelScreen,
@@ -109,13 +111,27 @@ class GeminiApp(App[None]):
         background: $background;
         color: $text;
     }
+    #logo {
+        width: 100%;
+        height: 6;
+        margin: 1 0 1 0;
+    }
+    Screen.hide-logo #logo {
+        display: none;
+    }
     #status {
-        height: 1;
-        border: none;
+        position: absolute;
+        layer: overlay;
+        height: 3;
+        border: round $primary 30%;
         padding: 0 1;
         margin: 0 1;
+        background: $background;
     }
-    Screen.focus-mode #status {
+    #status-spacer {
+        height: 3;
+    }
+    Screen.focus-mode #status, Screen.focus-mode #status-spacer {
         display: none;
     }
     #conversation {
@@ -291,6 +307,7 @@ class GeminiApp(App[None]):
         self._turn_runner: TurnRunner | None = None
         self._focus_mode = False
         self._compact = False
+        self._sticky_ready = False
         self._completion_candidates: tuple[SlashCompletion, ...] = ()
         self._completion_index = 0
         self._suppressed_completion_text: str | None = None
@@ -308,8 +325,13 @@ class GeminiApp(App[None]):
         return self._controller.session
 
     def compose(self) -> ComposeResult:
+        with ConversationView(
+            id="conversation",
+            on_scroll=self._queue_sticky_status_update,
+        ):
+            yield Logo()
+            yield Static(id="status-spacer")
         yield StatusBar()
-        yield VerticalScroll(id="conversation")
         yield TuiComposer(
             placeholder=DEFAULT_PROMPT_PLACEHOLDER,
             id="prompt",
@@ -325,6 +347,8 @@ class GeminiApp(App[None]):
         self._refresh_status()
         self._warn_if_thinking_unavailable()
         self._write_assistant("Can I help you today?")
+        self._sticky_ready = True
+        self.call_after_refresh(self._position_sticky_status)
         self.query_one("#prompt", TuiComposer).focus()
 
     def on_resize(self, event: events.Resize) -> None:
@@ -338,11 +362,32 @@ class GeminiApp(App[None]):
         self._compact = layout.compact
         screen = self.screen
         screen.set_class(layout.compact, "compact")
+        screen.set_class(not layout.show_logo, "hide-logo")
         screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
         if self._completion_candidates:
             self._refresh_completions()
             self.call_after_refresh(self._position_completion_menu)
+        if self._sticky_ready:
+            self.call_after_refresh(self._position_sticky_status)
+
+    def _queue_sticky_status_update(self) -> None:
+        if self._sticky_ready:
+            self.call_after_refresh(self._position_sticky_status)
+
+    def _position_sticky_status(self) -> None:
+        if not self._sticky_ready:
+            return
+        conversation = self.query_one("#conversation", VerticalScroll)
+        if conversation.region.width <= 0:
+            return
+        spacer = self.query_one("#status-spacer", Static)
+        status = self.query_one(StatusBar)
+        natural_y = spacer.region.y if spacer.display else conversation.region.y
+        max_y = max(conversation.region.y, conversation.region.bottom - 3)
+        y = min(max(conversation.region.y, natural_y), max_y)
+        status.styles.width = conversation.region.width
+        status.styles.offset = (conversation.region.x, y)
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         """Update slash-command suggestions as the composer changes."""
@@ -541,7 +586,13 @@ class GeminiApp(App[None]):
             fullscreen=True,
         )
         if result.session_cleared:
-            self.query_one("#conversation", VerticalScroll).remove_children()
+            conversation = self.query_one("#conversation", VerticalScroll)
+            await conversation.remove_children()
+            logo = Logo()
+            logo.apply_theme(self._theme)
+            await conversation.mount(logo)
+            await conversation.mount(Static(id="status-spacer"))
+            self._queue_sticky_status_update()
         for notice in result.messages:
             self._write_info(notice)
         if result.context_status is not None:
@@ -671,6 +722,8 @@ class GeminiApp(App[None]):
 
     def _apply_theme(self) -> None:
         self.theme = f"gemini-{self._theme.name}"
+        for logo in self.query(Logo):
+            logo.apply_theme(self._theme)
         self.query_one(SlashCompletionMenu).apply_theme(self._theme)
         self._refresh_status()
 
@@ -814,6 +867,7 @@ class GeminiApp(App[None]):
         self.screen.set_class(self._focus_mode, "focus-mode")
         self.query_one("#prompt", TuiComposer).focus()
         self._scroll_to_end()
+        self._queue_sticky_status_update()
 
     def action_command_palette(self) -> None:
         """Open the curated palette from the main workspace only."""

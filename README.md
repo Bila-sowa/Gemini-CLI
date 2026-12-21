@@ -215,10 +215,13 @@ with `uv run` when using the local checkout.
   Markdown,
   collapsible thought and tool activity,
   estimated context-window usage, dark/light themes, code copying, and Escape
-  cancellation are built into the TUI. The single-line
-  status bar stays above the transcript, shrinks to model, thinking level, and
-  context percentage on narrow or short terminals, and menus, dialogs, and
-  overlays are bounded to the viewport.
+  cancellation are built into the TUI. The `GEMINI CLI` wordmark is the first
+  item of the scrollable transcript and scrolls away with history (and returns
+  after `/clear`). The single-line status bar starts below the wordmark with
+  its rounded frame and padded spacing, then sticks to the top of the
+  transcript while scrolling; it shrinks to model, thinking level, and context
+  percentage on narrow or short terminals, and menus, dialogs, and overlays
+  are bounded to the viewport.
 - **Provider-aware models.** Automatic Google/OpenRouter detection, live model
   discovery with provider metadata, thinking levels, and session token
   accounting.

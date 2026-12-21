@@ -29,14 +29,22 @@ async def test_default_shell_is_conversation_first() -> None:
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        assert list(app.query(Logo)) == []
+        conversation = app.query_one("#conversation")
+        logo = app.query_one(Logo)
+        status = app.query_one(StatusBar)
+        spacer = app.query_one("#status-spacer")
+        assert logo.parent is conversation
+        assert next(iter(conversation.children)) is logo
         assert list(app.query(RoleBar)) == []
         assert list(app.query(ContextPanel)) == []
-        assert app.query_one(StatusBar).region.height == 1
-        assert app.query_one("#conversation").region.height >= 34
+        assert status.region.height == 3
+        assert status.styles.border_top[0] == "round"
+        assert status.region.y == spacer.region.y
+        assert status.region.y >= logo.region.bottom
+        assert conversation.region.height >= 32
 
 
-async def test_focus_mode_hides_status_and_expands_conversation() -> None:
+async def test_focus_mode_hides_status_and_header_spacing() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
@@ -44,6 +52,7 @@ async def test_focus_mode_hides_status_and_expands_conversation() -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         status = app.query_one(StatusBar)
+        spacer = app.query_one("#status-spacer")
         conversation = app.query_one("#conversation")
         normal_height = conversation.region.height
 
@@ -51,12 +60,15 @@ async def test_focus_mode_hides_status_and_expands_conversation() -> None:
         await pilot.pause()
         assert "focus-mode" in app.screen.classes
         assert status.display is False
-        assert conversation.region.height == normal_height + 1
+        assert spacer.display is False
+        assert conversation.region.height == normal_height
 
         await pilot.press("f2")
         await pilot.pause()
         assert "focus-mode" not in app.screen.classes
         assert status.display is True
+        assert spacer.display is True
+        assert status.region.y == spacer.region.y
 
 
 async def test_focus_mode_survives_resize() -> None:
@@ -117,6 +129,91 @@ async def test_help_panel_lists_commands_and_shortcuts() -> None:
         await pilot.press("escape")
         await pilot.pause()
         assert len(app.screen_stack) == 1
+
+
+async def test_logo_scrolls_with_conversation_history() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+        logo = app.query_one(Logo)
+        assert logo.display is True
+        assert logo.region.y >= conversation.region.y
+
+        for index in range(30):
+            app._write_info(f"history entry {index} " + "text " * 20)
+        await pilot.pause()
+        conversation.scroll_end(animate=False)
+        await pilot.pause()
+        assert conversation.scroll_y > 0
+        assert logo.region.bottom <= conversation.region.y
+
+
+async def test_status_bar_sticks_to_top_while_scrolling() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+        logo = app.query_one(Logo)
+        status = app.query_one(StatusBar)
+        spacer = app.query_one("#status-spacer")
+        assert status.region.y == spacer.region.y
+        assert status.region.y >= logo.region.bottom
+
+        for index in range(60):
+            app._write_info(f"history entry {index} " + "text " * 20)
+        await pilot.pause()
+        await pilot.pause()
+        conversation.scroll_end(animate=False)
+        await pilot.pause()
+        await pilot.pause()
+
+        assert conversation.scroll_y > 8
+        assert logo.region.bottom <= conversation.region.y
+        assert status.display is True
+        assert status.styles.border_top[0] == "round"
+        assert status.region.y == conversation.region.y
+        assert status.region.x == conversation.region.x
+        assert status.region.width == conversation.region.width
+
+        conversation.scroll_to(y=0, animate=False)
+        await pilot.pause()
+        await pilot.pause()
+        assert status.region.y == spacer.region.y
+        assert status.region.y >= logo.region.bottom
+
+
+async def test_clear_remounts_logo_and_status_spacer_at_top() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+        app._write_info("old conversation entry")
+        await pilot.pause()
+
+        await pilot.press("slash", "c", "l", "e", "a", "r", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+        logos = list(app.query(Logo))
+        children = list(conversation.children)
+        assert len(logos) == 1
+        assert logos[0].parent is conversation
+        assert children[0] is logos[0]
+        assert children[1].id == "status-spacer"
+        assert logos[0].display is True
+        status = app.query_one(StatusBar)
+        spacer = app.query_one("#status-spacer")
+        assert status.region.y == spacer.region.y
 
 
 async def test_workspace_panel_fits_compact_terminal() -> None:

@@ -194,6 +194,24 @@ class MessageView(Static):
 WAITING_FRAMES: tuple[str, ...] = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 
 
+class ConversationView(VerticalScroll):
+    """Scrollable transcript that notifies the app after vertical scrolling."""
+
+    def __init__(
+        self,
+        *,
+        id: str | None = None,
+        on_scroll: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(id=id)
+        self._on_scroll = on_scroll
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        if self._on_scroll is not None:
+            self._on_scroll()
+
+
 class WaitingIndicator(Static):
     """Animated line shown only while a model response is pending."""
 
@@ -551,6 +569,7 @@ __all__ = [
     "SHORTCUTS",
     "ApprovalScreen",
     "ContextPanel",
+    "ConversationView",
     "Logo",
     "MenuScreen",
     "MessageView",

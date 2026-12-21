@@ -10,10 +10,12 @@ from gemini_cli.cli.session_options import MenuOption
 from gemini_cli.cli.tui.layout import (
     COMPACT_MAX_HEIGHT,
     COMPACT_MAX_WIDTH,
+    LOGO_MIN_WIDTH,
     viewport_layout,
 )
 from gemini_cli.cli.tui.widgets import (
     ApprovalScreen,
+    Logo,
     MenuScreen,
     PanelScreen,
     StatusBar,
@@ -38,14 +40,18 @@ def test_viewport_layout_breakpoints() -> None:
 
     narrow = viewport_layout(COMPACT_MAX_WIDTH - 1, 40)
     assert narrow.compact is True
-    assert narrow.show_logo is False
+    assert narrow.show_logo is True
+
+    too_narrow = viewport_layout(LOGO_MIN_WIDTH - 1, 40)
+    assert too_narrow.compact is True
+    assert too_narrow.show_logo is False
 
     short = viewport_layout(120, COMPACT_MAX_HEIGHT - 1)
     assert short.compact is True
-    assert short.show_logo is False
+    assert short.show_logo is True
 
 
-async def test_roomy_terminal_keeps_full_status_line() -> None:
+async def test_roomy_terminal_keeps_framed_status_line() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
@@ -53,10 +59,17 @@ async def test_roomy_terminal_keeps_full_status_line() -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         status = app.query_one(StatusBar)
+        logo = app.query_one(Logo)
+        conversation = app.query_one("#conversation")
         assert status.display is True
         assert status.compact is False
-        assert status.region.height == 1
-        assert app.query_one("#conversation").region.height >= 34
+        assert status.region.height == 3
+        assert status.styles.border_top[0] == "round"
+        assert status.styles.padding.top == 0
+        assert status.styles.padding.left == 1
+        assert logo.parent is conversation
+        assert logo.display is True
+        assert conversation.region.height >= 32
 
 
 async def test_small_terminal_uses_compact_layout() -> None:
@@ -69,7 +82,10 @@ async def test_small_terminal_uses_compact_layout() -> None:
         status = app.query_one(StatusBar)
         assert status.compact is True
         assert "context: 12.5%" in status.plain
-        assert app.query_one("#conversation").region.height >= 15
+        assert status.region.height == 3
+        assert status.styles.border_top[0] == "round"
+        assert app.query_one(Logo).display is False
+        assert app.query_one("#conversation").region.height >= 13
 
 
 async def test_resize_updates_compact_layout() -> None:
@@ -80,15 +96,23 @@ async def test_resize_updates_compact_layout() -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         status = app.query_one(StatusBar)
+        logo = app.query_one(Logo)
         assert status.compact is False
+        assert logo.display is True
 
         await pilot.resize_terminal(80, 24)
         await pilot.pause()
         assert status.compact is True
+        assert logo.display is True
+
+        await pilot.resize_terminal(60, 20)
+        await pilot.pause()
+        assert logo.display is False
 
         await pilot.resize_terminal(120, 40)
         await pilot.pause()
         assert status.compact is False
+        assert logo.display is True
 
 
 async def test_compact_workspace_panel_stays_within_viewport() -> None:

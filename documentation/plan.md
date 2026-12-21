@@ -2081,10 +2081,12 @@ DEFAULT_THEME = Theme(
 The primary terminal interface is a full-screen **Textual** application that
 implements the mockups in `documentation/ui/model/`:
 
-- conversation-first layout with a single-line status bar (version, model,
-  thinking level, and context usage), scrollable conversation with `User:` /
-  `✦:` prefixes, and an auto-growing multiline composer (`Enter` sends,
-  `Ctrl+J` inserts a newline);
+- conversation-first layout with a padded rounded status bar (version,
+  model, thinking level, and context usage), scrollable conversation with the
+  wordmark as its first item and `User:` / `✦:` prefixes, and an
+  auto-growing multiline composer (`Enter` sends, `Ctrl+J` inserts a newline);
+  the wordmark scrolls with the transcript and returns after `/clear`, while
+  the status bar sits below it and sticks to the top while scrolling;
 - streaming assistant text, red errors, and a modal `ApprovalScreen` for
   sensitive tool calls;
 - a modal `MenuScreen` for `/role`, `/model`, and `/auth` with arrow
@@ -2099,7 +2101,8 @@ implements the mockups in `documentation/ui/model/`:
 - a `QuotaPanel` with colored five-hour and weekly bars;
 - dark and light palettes switched at runtime with `/theme`;
 - a compact responsive layout for narrow or short terminals that shortens the
-  status line and bounds modal and overlay dimensions.
+  status line, hides the wordmark only when its artwork does not fit, and bounds
+  modal and overlay dimensions.
 
 `chat` launches the TUI on an interactive terminal. `--no-tui`, pipes, and CI
 use the plain line interface in `tui/repl.py`, which shares session commands
@@ -2109,7 +2112,8 @@ Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 `run_test()` pilot; `tests/unit/cli/test_tui_layout.py` covers compact
 breakpoints, resize behavior, and bounded modals;
 `tests/unit/cli/test_tui_workspace.py` covers the conversation-first shell,
-focus mode, overlay panels, and focus restoration;
+scrolling wordmark, sticky status bar, `/clear` remounting, focus mode, overlay
+panels, and focus restoration;
 `tests/unit/cli/test_tui_composer.py` covers multiline submission, growth
 caps, compact sizing, and empty input;
 `tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,
@@ -2121,6 +2125,8 @@ navigation, existing session flows, modal blocking, and active-turn safety;
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
   without one.
 - [x] The logo, status bar, conversation, input, and footer match the mockups.
+- [x] The wordmark scrolls inside the transcript and returns after `/clear`;
+  the padded rounded status bar starts beneath it and sticks to the top.
 - [x] Assistant text streams into the conversation and errors are red.
 - [x] Sensitive tools open a modal Approve/Deny screen.
 - [x] Role, model, and auth menus navigate with arrows and cancel with Escape.
