@@ -2091,6 +2091,8 @@ implements the mockups in `documentation/ui/model/`:
   navigation and Escape cancellation;
 - `F1` command/shortcut help, `F2` focus mode, `F3` or `/context` workspace
   overlay with context usage, role, model, theme, and shortcuts;
+- slash-command autocomplete above the prompt with `Up`/`Down` navigation,
+  `Tab` acceptance, `Esc` dismissal, and static argument suggestions;
 - `/help`, `/clear`, `/quota`, `/theme`, `/reset`, `/exit`, and `/quit`;
 - a `QuotaPanel` with colored five-hour and weekly bars;
 - dark and light palettes switched at runtime with `/theme`;
@@ -2108,6 +2110,8 @@ breakpoints, resize behavior, and bounded modals;
 focus mode, overlay panels, and focus restoration;
 `tests/unit/cli/test_tui_composer.py` covers multiline submission, growth
 caps, compact sizing, and empty input;
+`tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,
+the popup overlay, keyboard navigation, and compact limits;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2120,6 +2124,8 @@ caps, compact sizing, and empty input;
 - [x] Small terminals use the compact layout and bounded modals.
 - [x] Focus mode and overlay panels keep the conversation primary.
 - [x] The prompt supports auto-growing multiline input with bounded height.
+- [x] Slash commands and static argument choices autocomplete without
+  changing Enter-to-submit behavior.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

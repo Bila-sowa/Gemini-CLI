@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from textual import events
 from textual.message import Message
 from textual.widgets import TextArea
@@ -32,6 +34,7 @@ class TuiComposer(TextArea):
         *,
         placeholder: str = "",
         id: str | None = None,
+        key_interceptor: Callable[[str], bool] | None = None,
     ) -> None:
         super().__init__(
             placeholder=placeholder,
@@ -40,6 +43,7 @@ class TuiComposer(TextArea):
             show_line_numbers=False,
             tab_behavior="focus",
         )
+        self._key_interceptor = key_interceptor
 
     @property
     def value(self) -> str:
@@ -51,6 +55,10 @@ class TuiComposer(TextArea):
         self.load_text(text)
 
     async def _on_key(self, event: events.Key) -> None:
+        if self._key_interceptor is not None and self._key_interceptor(event.key):
+            event.stop()
+            event.prevent_default()
+            return
         if event.key == "enter":
             event.stop()
             event.prevent_default()

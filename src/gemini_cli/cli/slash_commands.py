@@ -161,6 +161,17 @@ class SlashCommand:
 
 
 @dataclass(frozen=True, slots=True)
+class SlashCompletion:
+    """One autocomplete suggestion for the interactive composer."""
+
+    label: str
+    replacement: str
+    description: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedCommand:
     """A slash command that matched exactly one command specification."""
 
@@ -342,6 +353,80 @@ def render_command_help(spec: CommandSpec) -> str:
     return "\n".join(lines) + "\n"
 
 
+def complete_slash(
+    text: str,
+    *,
+    fullscreen: bool = True,
+    limit: int = 8,
+) -> tuple[SlashCompletion, ...]:
+    """Return completion candidates for a single-line slash command.
+
+    Command names and aliases are matched against the shared registry, then
+    declarations with static argument choices complete their first argument.
+    Multi-line text and inputs that are not slash commands yield no matches.
+    """
+    if limit <= 0 or not text.startswith("/") or "\n" in text or "\r" in text:
+        return ()
+
+    commands = available_commands(fullscreen)
+    if not any(character.isspace() for character in text):
+        prefix = text[1:].casefold()
+        candidates: list[SlashCompletion] = []
+        for spec in commands:
+            if any(
+                spelling.casefold().startswith(prefix) for spelling in spec.spellings
+            ):
+                replacement = (
+                    f"{spec.display_name} "
+                    if spec.argument_name is not None
+                    else spec.display_name
+                )
+                candidates.append(
+                    SlashCompletion(
+                        label=spec.display_name,
+                        replacement=replacement,
+                        description=spec.description,
+                        start=0,
+                        end=len(text),
+                    )
+                )
+                if len(candidates) >= limit:
+                    break
+        return tuple(candidates)
+
+    whitespace = next(
+        index for index, character in enumerate(text) if character.isspace()
+    )
+    command_token = text[:whitespace]
+    raw_argument = text[whitespace:].lstrip()
+    if any(character.isspace() for character in raw_argument):
+        return ()
+
+    resolution = resolve_command(
+        SlashCommand(command_token),
+        fullscreen=fullscreen,
+    )
+    if not isinstance(resolution, ResolvedCommand):
+        return ()
+    spec = resolution.spec
+    if not spec.argument_choices:
+        return ()
+
+    prefix = raw_argument.casefold()
+    start = len(text) - len(raw_argument)
+    return tuple(
+        SlashCompletion(
+            label=choice,
+            replacement=choice,
+            description=f"for {spec.display_name}",
+            start=start,
+            end=len(text),
+        )
+        for choice in spec.argument_choices
+        if choice.casefold().startswith(prefix)
+    )[:limit]
+
+
 def render_help(*, fullscreen: bool = True) -> str:
     """Return the slash-command help text for the active interface."""
     commands = available_commands(fullscreen)
@@ -368,7 +453,9 @@ __all__ = [
     "CommandSpec",
     "ResolvedCommand",
     "SlashCommand",
+    "SlashCompletion",
     "available_commands",
+    "complete_slash",
     "format_command_problem",
     "format_unexpected_argument",
     "parse_slash_command",

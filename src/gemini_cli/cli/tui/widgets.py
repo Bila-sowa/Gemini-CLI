@@ -355,7 +355,8 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("F2", "Focus mode"),
     ("F3", "Workspace details"),
     ("Ctrl+J", "New line in prompt"),
-    ("Esc", "Stop generation / close panel"),
+    ("Tab", "Accept slash-command suggestion"),
+    ("Esc", "Stop generation / close panel / dismiss suggestions"),
     ("Ctrl+Q", "Quit"),
 )
 

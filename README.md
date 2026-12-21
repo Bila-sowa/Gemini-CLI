@@ -166,8 +166,11 @@ methods. In the full-screen TUI, `F1` opens the command and shortcut help,
 the workspace overlay with context usage, role, model, theme, and shortcuts.
 The prompt grows from one to several lines as needed; `Enter` sends the
 message and `Ctrl+J` inserts a newline (as does `Shift+Enter` on terminals
-that report it separately). Line mode streams only the assistant's answer
-text; thinking and
+that report it separately). Typing `/` opens command suggestions above the
+prompt: `Up`/`Down` selects, `Tab` completes the highlighted command or static
+argument choice, and `Esc` dismisses the popup without clearing the input.
+`Enter` still sends the typed text instead of executing a highlighted
+suggestion. Line mode streams only the assistant's answer text; thinking and
 tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
 current turn without ending the session. `/theme` is available only in the
 full-screen UI. Non-interactive input never waits for a menu or approval
@@ -204,9 +207,10 @@ with `uv run` when using the local checkout.
   cancellation; only the presentation differs.
   Non-interactive runs fail closed when a tool needs approval.
 - **Rich terminal workflow.** A conversation-first layout, focus mode,
-  collapsible panels, streaming GitHub-flavored Markdown, collapsible thought
-  and tool activity, estimated context-window usage, dark/light themes, code
-  copying, and Escape cancellation are built into the TUI. The single-line
+  collapsible panels, slash-command autocomplete with argument suggestions,
+  streaming GitHub-flavored Markdown, collapsible thought and tool activity,
+  estimated context-window usage, dark/light themes, code copying, and Escape
+  cancellation are built into the TUI. The single-line
   status bar stays above the transcript, shrinks to model, thinking level, and
   context percentage on narrow or short terminals, and menus, dialogs, and
   overlays are bounded to the viewport.

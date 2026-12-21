@@ -17,6 +17,7 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
+from textual.widgets import TextArea
 
 from gemini_cli.cli.command_arguments import (
     CommandArgumentError,
@@ -37,6 +38,8 @@ from gemini_cli.cli.session_options import (
 from gemini_cli.cli.slash_commands import (
     CommandAction,
     CommandProblem,
+    SlashCompletion,
+    complete_slash,
     format_command_problem,
     format_unexpected_argument,
     parse_slash_command,
@@ -48,6 +51,7 @@ from gemini_cli.cli.tui.clipboard import (
     SELECTION_FALLBACK_FILE_NAME,
     copy_with_feedback,
 )
+from gemini_cli.cli.tui.completion import SlashCompletionMenu
 from gemini_cli.cli.tui.composer import TuiComposer
 from gemini_cli.cli.tui.layout import viewport_layout
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
@@ -146,6 +150,18 @@ class GeminiApp(App[None]):
     }
     #prompt:disabled {
         opacity: 60%;
+    }
+    #completions {
+        display: none;
+        position: absolute;
+        layer: overlay;
+        height: auto;
+        border: round $primary 30%;
+        background: $surface;
+        padding: 0 1;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
     }
     ApprovalScreen {
         align: center middle;
@@ -272,6 +288,10 @@ class GeminiApp(App[None]):
         self._turn_active = False
         self._turn_runner: TurnRunner | None = None
         self._focus_mode = False
+        self._compact = False
+        self._completion_candidates: tuple[SlashCompletion, ...] = ()
+        self._completion_index = 0
+        self._suppressed_completion_text: str | None = None
         self.transcript: list[str] = []
         self._chooser = _TuiChoiceProvider(self)
 
@@ -288,7 +308,12 @@ class GeminiApp(App[None]):
     def compose(self) -> ComposeResult:
         yield StatusBar()
         yield VerticalScroll(id="conversation")
-        yield TuiComposer(placeholder=DEFAULT_PROMPT_PLACEHOLDER, id="prompt")
+        yield TuiComposer(
+            placeholder=DEFAULT_PROMPT_PLACEHOLDER,
+            id="prompt",
+            key_interceptor=self._handle_completion_key,
+        )
+        yield SlashCompletionMenu()
 
     def on_mount(self) -> None:
         for theme in THEMES.values():
@@ -308,12 +333,127 @@ class GeminiApp(App[None]):
 
     def _apply_viewport_layout(self, width: int, height: int) -> None:
         layout = viewport_layout(width, height)
+        self._compact = layout.compact
         screen = self.screen
         screen.set_class(layout.compact, "compact")
         screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
+        if self._completion_candidates:
+            self._refresh_completions()
+            self.call_after_refresh(self._position_completion_menu)
+
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        """Update slash-command suggestions as the composer changes."""
+        composer = self.query_one("#prompt", TuiComposer)
+        if event.text_area is not composer:
+            return
+        if self._suppressed_completion_text is not None:
+            suppressed = self._suppressed_completion_text
+            self._suppressed_completion_text = None
+            if composer.text == suppressed:
+                self._hide_completions()
+                return
+        self._refresh_completions()
+
+    def on_text_area_selection_changed(
+        self,
+        event: TextArea.SelectionChanged,
+    ) -> None:
+        """Dismiss stale suggestions when the caret leaves the command end."""
+        composer = self.query_one("#prompt", TuiComposer)
+        if event.text_area is not composer:
+            return
+        if self._completion_candidates:
+            self._refresh_completions()
+
+    def _refresh_completions(self) -> None:
+        composer = self.query_one("#prompt", TuiComposer)
+        if (
+            self._turn_active
+            or composer.disabled
+            or not composer.cursor_at_end_of_text
+            or composer.selected_text
+        ):
+            self._hide_completions()
+            return
+        limit = 3 if self._compact else 6
+        candidates = complete_slash(composer.text, fullscreen=True, limit=limit)
+        if not candidates:
+            self._hide_completions()
+            return
+        self._completion_candidates = candidates
+        self._completion_index = 0
+        self.query_one(SlashCompletionMenu).show_candidates(candidates, 0)
+        self._position_completion_menu()
+        self.call_after_refresh(self._position_completion_menu)
+
+    def _position_completion_menu(self) -> None:
+        if not self._completion_candidates:
+            return
+        composer = self.query_one("#prompt", TuiComposer)
+        width = composer.region.width
+        if width <= 0:
+            return
+        height = len(self._completion_candidates) + 2
+        menu = self.query_one(SlashCompletionMenu)
+        menu.styles.width = min(64, width)
+        menu.styles.height = height
+        menu.styles.offset = (
+            composer.region.x,
+            max(0, composer.region.y - height),
+        )
+
+    def _hide_completions(self) -> None:
+        self._completion_candidates = ()
+        self._completion_index = 0
+        if self.screen.is_mounted:
+            self.query_one(SlashCompletionMenu).hide_menu()
+
+    def _handle_completion_key(self, key: str) -> bool:
+        if not self._completion_candidates:
+            return False
+        if key == "down":
+            self._move_completion(1)
+            return True
+        if key == "up":
+            self._move_completion(-1)
+            return True
+        if key == "tab":
+            self._accept_completion()
+            return True
+        if key == "escape":
+            self._hide_completions()
+            return True
+        return False
+
+    def _move_completion(self, delta: int) -> None:
+        count = len(self._completion_candidates)
+        if not count:
+            return
+        self._completion_index = (self._completion_index + delta) % count
+        self.query_one(SlashCompletionMenu).set_selected(self._completion_index)
+
+    def _accept_completion(self) -> None:
+        if not self._completion_candidates:
+            return
+        candidate = self._completion_candidates[self._completion_index]
+        composer = self.query_one("#prompt", TuiComposer)
+        updated = (
+            composer.text[: candidate.start]
+            + candidate.replacement
+            + composer.text[candidate.end :]
+        )
+        self._hide_completions()
+        self._suppressed_completion_text = updated
+        composer.focus()
+        composer.load_text(updated)
+        composer.move_cursor(
+            (updated.count("\n"), len(updated.rsplit("\n", maxsplit=1)[-1]))
+        )
 
     def on_tui_composer_submitted(self, event: TuiComposer.Submitted) -> None:
+        self._hide_completions()
+        self._suppressed_completion_text = None
         message = event.value.strip()
         event.composer.value = ""
         if not message:
@@ -438,6 +578,7 @@ class GeminiApp(App[None]):
         await self._set_theme(value)
 
     async def _run_turn(self, message: str) -> None:
+        self._hide_completions()
         prompt = self.query_one("#prompt", TuiComposer)
         prompt.disabled = True
         self._turn_active = True
@@ -528,6 +669,7 @@ class GeminiApp(App[None]):
 
     def _apply_theme(self) -> None:
         self.theme = f"gemini-{self._theme.name}"
+        self.query_one(SlashCompletionMenu).apply_theme(self._theme)
         self._refresh_status()
 
     def _refresh_status(self) -> None:
@@ -624,6 +766,7 @@ class GeminiApp(App[None]):
         screen.set_class(self.screen.has_class("compact"), "compact")
 
     def _show_modal(self, screen: ModalScreen[Any]) -> None:
+        self._hide_completions()
         self._prepare_modal(screen)
         self.push_screen(screen)
 
@@ -664,6 +807,7 @@ class GeminiApp(App[None]):
 
     def action_toggle_focus_mode(self) -> None:
         """Hide the remaining chrome while keeping conversation and prompt."""
+        self._hide_completions()
         self._focus_mode = not self._focus_mode
         self.screen.set_class(self._focus_mode, "focus-mode")
         self.query_one("#prompt", TuiComposer).focus()

@@ -230,6 +230,11 @@ The `cli` package is an adapter between users and the application core:
   Textual's `TextArea`. `Enter` submits, `Ctrl+J` inserts a newline (and
   `Shift+Enter` where the terminal reports it), and CSS bounds the composer
   height on roomy and compact viewports;
+- `tui/completion.py` renders the non-focusable slash-command suggestion
+  popup above the composer. Suggestions come from `complete_slash()` in
+  `slash_commands.py`, which uses the shared command registry for canonical
+  names, aliases, descriptions, fullscreen availability, and static argument
+  choices; the popup overlays the conversation without changing its height;
 - `tui/layout.py` derives compact-mode breakpoints from the terminal size;
   narrow or short viewports shorten the status line, bound overlay content, and
   keep modal widths and heights relative to the screen;
@@ -270,6 +275,14 @@ fields, and shows `n/a` when the current model does not support the selection.
 Changing the model also explains when the selected thinking level has no effect
 on it. The TUI treats only slash-prefixed input as a command; other text is sent
 to the agent. A non-TTY environment falls back to line mode.
+
+In the full-screen TUI, single-line input starting with `/` opens autocomplete
+suggestions from the command registry. `Up` and `Down` move the highlight,
+`Tab` accepts the highlighted completion, and `Esc` dismisses the popup before
+any turn-stop handling. `Enter` continues to submit exactly what was typed so
+a suggestion is never executed accidentally. Suggestions are hidden for
+multi-line text, non-command input, while the caret is not at the end, and
+while a turn is active; compact viewports show fewer rows.
 
 User and assistant messages are parsed as Markdown after the speaker prefix,
 which stays separate so a user turn is not bold as a whole. Streaming reuses
