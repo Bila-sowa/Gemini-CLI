@@ -14,10 +14,8 @@ from gemini_cli.cli.tui.layout import (
 )
 from gemini_cli.cli.tui.widgets import (
     ApprovalScreen,
-    ContextPanel,
-    Logo,
     MenuScreen,
-    RoleBar,
+    PanelScreen,
     StatusBar,
 )
 from tests.unit.cli.test_repl import FakeRuntime
@@ -47,16 +45,18 @@ def test_viewport_layout_breakpoints() -> None:
     assert short.show_logo is False
 
 
-async def test_roomy_terminal_keeps_full_tui_chrome() -> None:
+async def test_roomy_terminal_keeps_full_status_line() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        assert app.query_one(Logo).display is True
-        assert app.query_one(RoleBar).display is True
-        assert app.query_one(StatusBar).compact is False
+        status = app.query_one(StatusBar)
+        assert status.display is True
+        assert status.compact is False
+        assert status.region.height == 1
+        assert app.query_one("#conversation").region.height >= 34
 
 
 async def test_small_terminal_uses_compact_layout() -> None:
@@ -66,11 +66,10 @@ async def test_small_terminal_uses_compact_layout() -> None:
 
     async with app.run_test(size=(60, 20)) as pilot:
         await pilot.pause()
-        assert app.query_one(Logo).display is False
-        assert app.query_one(RoleBar).display is False
-        assert app.query_one(StatusBar).compact is True
-        assert "context: 12.5%" in app.query_one(StatusBar).plain
-        assert app.query_one("#conversation").region.height >= 14
+        status = app.query_one(StatusBar)
+        assert status.compact is True
+        assert "context: 12.5%" in status.plain
+        assert app.query_one("#conversation").region.height >= 15
 
 
 async def test_resize_updates_compact_layout() -> None:
@@ -80,21 +79,19 @@ async def test_resize_updates_compact_layout() -> None:
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
-        logo = app.query_one(Logo)
-        assert logo.display is True
+        status = app.query_one(StatusBar)
+        assert status.compact is False
 
         await pilot.resize_terminal(80, 24)
         await pilot.pause()
-        assert logo.display is False
-        assert app.query_one(StatusBar).compact is True
+        assert status.compact is True
 
         await pilot.resize_terminal(120, 40)
         await pilot.pause()
-        assert logo.display is True
-        assert app.query_one(StatusBar).compact is False
+        assert status.compact is False
 
 
-async def test_compact_context_panel_is_bounded() -> None:
+async def test_compact_workspace_panel_stays_within_viewport() -> None:
     from textual.widgets import Input
 
     from gemini_cli.cli.tui.app import GeminiApp
@@ -109,10 +106,12 @@ async def test_compact_context_panel_is_bounded() -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-        panel = app.query_one(ContextPanel)
-        assert panel.display is True
-        assert panel.region.height <= 8
+        assert isinstance(app.screen, PanelScreen)
+        panel = app.screen.query_one("#panel")
+        assert panel.region.height <= app.size.height
         assert panel.region.bottom <= app.size.height
+        assert panel.region.width <= app.size.width
+        assert "CONTEXT" in app.screen.query_one("#panel-content").render().plain
 
 
 async def test_menu_modal_fits_small_terminal() -> None:

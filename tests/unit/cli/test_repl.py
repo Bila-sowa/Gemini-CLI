@@ -656,10 +656,10 @@ def test_light_theme_uses_a_light_palette() -> None:
 # --- Textual application -------------------------------------------------
 
 
-async def test_tui_shell_renders_status_and_footer() -> None:
+async def test_tui_shell_renders_status_and_workspace_details() -> None:
     from gemini_cli import __version__
     from gemini_cli.cli.tui.app import GeminiApp
-    from gemini_cli.cli.tui.widgets import RoleBar, StatusBar
+    from gemini_cli.cli.tui.widgets import PanelScreen, StatusBar
 
     app = GeminiApp(FakeRuntime())
 
@@ -669,8 +669,14 @@ async def test_tui_shell_renders_status_and_footer() -> None:
             f">_  version: v{__version__}    model: gemini-3.8-flash • auto    "
             "context: 130k/1.0M (12.5%)"
         )
-        assert "Gemini Basic" in app.query_one(RoleBar).plain
         assert any("Can I help you today?" in line for line in app.transcript)
+
+        await pilot.press("f3")
+        await pilot.pause()
+        assert isinstance(app.screen, PanelScreen)
+        body = app.screen.query_one("#panel-content").render().plain
+        assert "Gemini Basic" in body
+        assert "Shortcuts" in body
 
 
 async def test_tui_accepts_prompt_input() -> None:
@@ -1597,9 +1603,9 @@ def test_render_context_text_uses_theme_for_empty_bar() -> None:
     assert LIGHT_THEME.border in {str(span.style) for span in rendered.spans}
 
 
-async def test_tui_context_panel_toggles_with_slash_and_escape() -> None:
+async def test_tui_context_panel_opens_with_slash_and_closes_with_escape() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
-    from gemini_cli.cli.tui.widgets import ContextPanel
+    from gemini_cli.cli.tui.widgets import PanelScreen
 
     app = GeminiApp(FakeRuntime())
 
@@ -1607,13 +1613,14 @@ async def test_tui_context_panel_toggles_with_slash_and_escape() -> None:
         await pilot.press("slash", "c", "o", "n", "t", "e", "x", "t", "enter")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        panel = app.query_one(ContextPanel)
-        assert panel.display is True
-        assert "CONTEXT" in panel.plain
+        assert isinstance(app.screen, PanelScreen)
+        body = app.screen.query_one("#panel-content").render().plain
+        assert "CONTEXT" in body
 
         await pilot.press("escape")
         await pilot.pause()
-        assert panel.display is False
+        assert len(app.screen_stack) == 1
+        assert app.focused is app.query_one("#prompt")
 
 
 async def test_tui_theme_menu_selects_light_and_persists(

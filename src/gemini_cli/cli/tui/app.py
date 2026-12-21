@@ -9,12 +9,14 @@ calls open a modal confirmation screen.
 from __future__ import annotations
 
 import asyncio
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
+from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
+from textual.screen import ModalScreen
 from textual.widgets import Input
 
 from gemini_cli.cli.command_arguments import (
@@ -39,6 +41,7 @@ from gemini_cli.cli.slash_commands import (
     format_command_problem,
     format_unexpected_argument,
     parse_slash_command,
+    render_help,
     resolve_command,
 )
 from gemini_cli.cli.tui.activity import AgentMessageView
@@ -57,13 +60,13 @@ from gemini_cli.cli.tui.themes import (
 )
 from gemini_cli.cli.tui.widgets import (
     ApprovalScreen,
-    ContextPanel,
-    Logo,
     MenuScreen,
     MessageView,
-    RoleBar,
+    PanelScreen,
     StatusBar,
     WaitingIndicator,
+    render_shortcuts_text,
+    render_workspace_text,
 )
 from gemini_cli.cli.turn import TurnRunner
 from gemini_cli.cli.waiting import WAITING_SHOW_DELAY
@@ -87,9 +90,9 @@ class _TuiChoiceProvider(ChoiceProvider):
         self._app = app
 
     async def choose(self, prompt: ChoicePrompt) -> MenuOption | None:
-        return await self._app.push_screen_wait(
-            MenuScreen(prompt.options, prompt.title, self._app._theme)
-        )
+        screen = MenuScreen(prompt.options, prompt.title, self._app._theme)
+        self._app._prepare_modal(screen)
+        return await self._app.push_screen_wait(screen)
 
 
 class GeminiApp(App[None]):
@@ -100,24 +103,14 @@ class GeminiApp(App[None]):
         background: $background;
         color: $text;
     }
-    #logo {
-        height: 6;
-        margin: 1 1 0 1;
-    }
-    Screen.compact #logo, Screen.hide-logo #logo {
-        display: none;
-    }
     #status {
-        height: 3;
-        border: round $primary 30%;
-        padding: 0 1;
-        margin: 0 1;
-    }
-    Screen.compact #status {
         height: 1;
         border: none;
         padding: 0 1;
         margin: 0 1;
+    }
+    Screen.focus-mode #status {
+        display: none;
     }
     #conversation {
         height: 1fr;
@@ -142,13 +135,6 @@ class GeminiApp(App[None]):
     }
     #prompt:disabled {
         opacity: 60%;
-    }
-    #footer {
-        height: 1;
-        margin: 0 1;
-    }
-    Screen.compact #footer {
-        display: none;
     }
     ApprovalScreen {
         align: center middle;
@@ -190,17 +176,33 @@ class GeminiApp(App[None]):
     #approval-buttons Button {
         margin-left: 2;
     }
-    #context {
-        display: none;
-        height: auto;
-        border: round $primary 30%;
-        padding: 0 1;
-        margin: 0 1;
+    PanelScreen {
+        align: center middle;
+        background: $background;
     }
-    Screen.compact #context {
-        max-height: 8;
-        overflow-y: auto;
+    #panel {
+        width: 90%;
+        max-width: 92;
+        height: auto;
+        max-height: 85%;
+        border: round $primary 30%;
         background: $surface;
+        padding: 1 2;
+    }
+    Screen.compact #panel {
+        padding: 0 1;
+    }
+    #panel-title {
+        height: auto;
+        margin-bottom: 1;
+    }
+    #panel-body {
+        height: auto;
+        max-height: 28;
+        background: $surface;
+    }
+    Screen.compact #panel-body {
+        max-height: 10;
     }
     MenuScreen {
         align: center middle;
@@ -233,8 +235,11 @@ class GeminiApp(App[None]):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
+        ("f1", "show_help", "Help"),
+        ("f2", "toggle_focus_mode", "Focus mode"),
+        ("f3", "show_workspace", "Workspace"),
         ("ctrl+q", "quit", "Quit"),
-        ("escape", "stop_or_hide_context", "Stop / hide context"),
+        ("escape", "stop_generation", "Stop"),
     ]
 
     def __init__(
@@ -255,6 +260,7 @@ class GeminiApp(App[None]):
         self._waiting_delay = waiting_delay
         self._turn_active = False
         self._turn_runner: TurnRunner | None = None
+        self._focus_mode = False
         self.transcript: list[str] = []
         self._chooser = _TuiChoiceProvider(self)
 
@@ -269,12 +275,9 @@ class GeminiApp(App[None]):
         return self._controller.session
 
     def compose(self) -> ComposeResult:
-        yield Logo()
         yield StatusBar()
         yield VerticalScroll(id="conversation")
-        yield ContextPanel()
         yield Input(placeholder=DEFAULT_PROMPT_PLACEHOLDER, id="prompt")
-        yield RoleBar()
 
     def on_mount(self) -> None:
         for theme in THEMES.values():
@@ -296,7 +299,7 @@ class GeminiApp(App[None]):
         layout = viewport_layout(width, height)
         screen = self.screen
         screen.set_class(layout.compact, "compact")
-        screen.set_class(not layout.show_logo, "hide-logo")
+        screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -350,15 +353,15 @@ class GeminiApp(App[None]):
         details: str,
     ) -> bool:
         """Show the approval modal and return the user's decision."""
-        return await self.push_screen_wait(
-            ApprovalScreen(
-                action_description,
-                risk_level,
-                details,
-                theme=self._theme,
-                stop_callback=self._request_stop,
-            )
+        screen = ApprovalScreen(
+            action_description,
+            risk_level,
+            details,
+            theme=self._theme,
+            stop_callback=self._request_stop,
         )
+        self._prepare_modal(screen)
+        return await self.push_screen_wait(screen)
 
     async def _handle_slash(self, message: str) -> None:
         command = parse_slash_command(message)
@@ -389,7 +392,7 @@ class GeminiApp(App[None]):
         for notice in result.messages:
             self._write_info(notice)
         if result.context_status is not None:
-            self._toggle_context(result.context_status)
+            self.action_show_workspace(result.context_status)
         if result.session_cleared or result.runtime_changed:
             self._refresh_status()
         if result.exit_requested:
@@ -399,9 +402,9 @@ class GeminiApp(App[None]):
         if argument:
             await self._apply_theme_argument(argument)
             return
-        selected = await self.push_screen_wait(
-            MenuScreen(theme_options(), "Themes:", self._theme)
-        )
+        screen = MenuScreen(theme_options(), "Themes:", self._theme)
+        self._prepare_modal(screen)
+        selected = await self.push_screen_wait(screen)
         if selected is not None:
             await self._set_theme(selected.value)
 
@@ -514,7 +517,6 @@ class GeminiApp(App[None]):
 
     def _apply_theme(self) -> None:
         self.theme = f"gemini-{self._theme.name}"
-        self.query_one(Logo).apply_theme(self._theme)
         self._refresh_status()
 
     def _refresh_status(self) -> None:
@@ -530,15 +532,6 @@ class GeminiApp(App[None]):
             budget_tokens=context.budget_tokens,
             percentage=context.percentage,
             theme=self._theme,
-        )
-        self.query_one(RoleBar).update_role(
-            self.runtime.settings.role,
-            self._theme,
-        )
-        self.query_one(ContextPanel).update_context(
-            context,
-            self.runtime.settings.model,
-            self._theme,
         )
 
     def _new_message(self, prefix: str, prefix_style: str) -> MessageView:
@@ -612,23 +605,63 @@ class GeminiApp(App[None]):
         for info_view in self.query(MessageView):
             info_view.apply_theme(self._theme.muted)
 
-    def _toggle_context(self, status: ContextWindowStatus | None = None) -> None:
-        panel = self.query_one(ContextPanel)
-        panel.display = not panel.display
-        if panel.display:
-            panel.update_context(
-                status or self.runtime.context_window.status(),
-                self.runtime.settings.model,
-                self._theme,
-            )
-            self._scroll_to_end()
+    def _has_open_panel(self) -> bool:
+        return len(self.screen_stack) > 1
 
-    def action_stop_or_hide_context(self) -> None:
-        """Stop the active turn, or hide the context panel when idle."""
+    def _prepare_modal(self, screen: ModalScreen[Any]) -> None:
+        """Copy the active viewport classes onto a modal before mounting it."""
+        screen.set_class(self.screen.has_class("compact"), "compact")
+
+    def _show_modal(self, screen: ModalScreen[Any]) -> None:
+        self._prepare_modal(screen)
+        self.push_screen(screen)
+
+    def _workspace_screen(
+        self,
+        status: ContextWindowStatus | None = None,
+    ) -> PanelScreen:
+        context = status or self.runtime.context_window.status()
+        body = render_workspace_text(
+            context,
+            model=self.runtime.settings.model,
+            thinking=thinking_display(
+                self.runtime.settings.model,
+                self.runtime.settings.thinking_level,
+            ),
+            role=self.runtime.settings.role,
+            theme=self._theme,
+        )
+        return PanelScreen("Workspace", body, self._theme)
+
+    def action_show_workspace(
+        self,
+        status: ContextWindowStatus | None = None,
+    ) -> None:
+        """Open context, role, model, and shortcut details in an overlay."""
+        if self._has_open_panel():
+            return
+        self._show_modal(self._workspace_screen(status))
+
+    def action_show_help(self) -> None:
+        """Open the command reference and keyboard shortcuts in an overlay."""
+        if self._has_open_panel():
+            return
+        body = Text(render_help(fullscreen=True))
+        body.append("\nShortcuts\n", style=f"bold {self._theme.muted}")
+        body.append_text(render_shortcuts_text(self._theme))
+        self._show_modal(PanelScreen("Help", body, self._theme))
+
+    def action_toggle_focus_mode(self) -> None:
+        """Hide the remaining chrome while keeping conversation and prompt."""
+        self._focus_mode = not self._focus_mode
+        self.screen.set_class(self._focus_mode, "focus-mode")
+        self.query_one("#prompt", Input).focus()
+        self._scroll_to_end()
+
+    def action_stop_generation(self) -> None:
+        """Stop the active turn when Escape is pressed outside a modal."""
         if self._turn_active:
             self._request_stop()
-        else:
-            self.action_hide_context()
 
     def _request_stop(self) -> None:
         runner = self._turn_runner
@@ -640,9 +673,6 @@ class GeminiApp(App[None]):
         else:
             prompt.placeholder = STOPPING_PROMPT_PLACEHOLDER
         runner.request_stop()
-
-    def action_hide_context(self) -> None:
-        self.query_one(ContextPanel).display = False
 
 
 class TuiApprovalBridge:

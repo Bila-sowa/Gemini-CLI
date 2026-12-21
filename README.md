@@ -161,7 +161,10 @@ The full-screen TUI and `chat --no-tui` share the same session commands.
 Without a TUI, `/model`, `/role`, and `/thinking` open numbered text choices on
 an interactive terminal, and accept explicit arguments in every mode;
 `/context` prints a plain-text snapshot and `/auth` lists the available
-methods. Line mode streams only the assistant's answer text; thinking and
+methods. In the full-screen TUI, `F1` opens the command and shortcut help,
+`F2` toggles focus mode (hiding the status line), and `F3` or `/context` opens
+the workspace overlay with context usage, role, model, theme, and shortcuts.
+Line mode streams only the assistant's answer text; thinking and
 tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
 current turn without ending the session. `/theme` is available only in the
 full-screen UI. Non-interactive input never waits for a menu or approval
@@ -197,11 +200,13 @@ with `uv run` when using the local checkout.
   also share session commands, runtime rebuilding, context reporting, and turn
   cancellation; only the presentation differs.
   Non-interactive runs fail closed when a tool needs approval.
-- **Rich terminal workflow.** Streaming GitHub-flavored Markdown, collapsible
-  thought and tool activity, estimated context-window usage, dark/light themes,
-  code copying, and Escape cancellation are built into the TUI. On narrow or
-  short terminals the TUI switches to a compact layout that hides the wordmark
-  and footer, keeps a single-line status bar, and bounds menus to the viewport.
+- **Rich terminal workflow.** A conversation-first layout, focus mode,
+  collapsible panels, streaming GitHub-flavored Markdown, collapsible thought
+  and tool activity, estimated context-window usage, dark/light themes, code
+  copying, and Escape cancellation are built into the TUI. The single-line
+  status bar stays above the transcript, shrinks to model, thinking level, and
+  context percentage on narrow or short terminals, and menus, dialogs, and
+  overlays are bounded to the viewport.
 - **Provider-aware models.** Automatic Google/OpenRouter detection, live model
   discovery with provider metadata, thinking levels, and session token
   accounting.

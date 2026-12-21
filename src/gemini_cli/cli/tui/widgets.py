@@ -8,7 +8,7 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import Button, OptionList, Static
@@ -350,6 +350,85 @@ class ContextPanel(Static):
         self.update(rendered)
 
 
+SHORTCUTS: tuple[tuple[str, str], ...] = (
+    ("F1", "Help"),
+    ("F2", "Focus mode"),
+    ("F3", "Workspace details"),
+    ("Esc", "Stop generation / close panel"),
+    ("Ctrl+Q", "Quit"),
+)
+
+
+def render_shortcuts_text(theme: Theme = DEFAULT_THEME) -> Text:
+    """Render the TUI keyboard shortcuts shown in overlays."""
+    text = Text()
+    for index, (key, description) in enumerate(SHORTCUTS):
+        if index:
+            text.append("\n")
+        text.append(f"  {key:<6} ", style=f"bold {theme.accent}")
+        text.append(description, style=theme.foreground)
+    return text
+
+
+def render_workspace_text(
+    status: ContextWindowStatus,
+    *,
+    model: str,
+    thinking: str,
+    role: str,
+    theme: Theme = DEFAULT_THEME,
+) -> Text:
+    """Render context, current session details, and shortcuts for the panel."""
+    text = render_context_text(status, model, theme)
+    text.append("\n\n")
+    text.append("Role      ", style=theme.muted)
+    text.append(f"Gemini {role.capitalize()}", style=theme.accent)
+    text.append("\n")
+    text.append("Thinking  ", style=theme.muted)
+    text.append(thinking, style=theme.accent)
+    text.append("\n")
+    text.append("Theme     ", style=theme.muted)
+    text.append(theme.name, style=theme.accent)
+    text.append("\n\n")
+    text.append("Shortcuts\n", style=f"bold {theme.muted}")
+    text.append_text(render_shortcuts_text(theme))
+    return text
+
+
+class PanelScreen(ModalScreen[None]):
+    """Scrollable information overlay for help and workspace details."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("escape", "close", "Close"),
+    ]
+
+    def __init__(
+        self,
+        title: str,
+        body: Text,
+        theme: Theme = DEFAULT_THEME,
+    ) -> None:
+        super().__init__()
+        self._title = title
+        self._body = body
+        self._theme = theme
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="panel"):
+            yield Static(
+                Text(self._title, style=f"bold {self._theme.accent}"),
+                id="panel-title",
+            )
+            with VerticalScroll(id="panel-body"):
+                yield Static(self._body, id="panel-content")
+
+    def on_mount(self) -> None:
+        self.query_one("#panel-body", VerticalScroll).focus()
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class MenuScreen(ModalScreen[MenuOption | None]):
     """Modal list used for role, model, and authentication selection."""
 
@@ -466,14 +545,18 @@ __all__ = [
     "GEMINI_MUTED",
     "GEMINI_ORANGE",
     "GEMINI_RED",
+    "SHORTCUTS",
     "ApprovalScreen",
     "ContextPanel",
     "Logo",
     "MenuScreen",
     "MessageView",
+    "PanelScreen",
     "RoleBar",
     "StatusBar",
     "WaitingIndicator",
     "compact_tokens",
     "render_context_text",
+    "render_shortcuts_text",
+    "render_workspace_text",
 ]

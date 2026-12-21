@@ -213,9 +213,11 @@ The `cli` package is an adapter between users and the application core:
 - `commands/config.py` reads and updates user-facing configuration;
 - `commands/mcp.py` lists, adds, removes, and probes configured MCP servers;
   MCP configuration is user-owned data and does not require API credentials;
-- `tui/app.py` is the full-screen Textual application: ASCII wordmark, status
-  bar with version, model, thinking level, and context usage, scrollable
-  conversation, prompt, context panel, and role footer;
+- `tui/app.py` is the full-screen Textual application: a conversation-first
+  layout with a single-line status bar (version, model, thinking level, and
+  context usage), scrollable conversation, and prompt. `F1` opens command and
+  shortcut help, `F2` toggles focus mode, `F3` or `/context` opens the
+  workspace overlay, and `Esc` stops the active turn outside modals;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
@@ -225,11 +227,11 @@ The `cli` package is an adapter between users and the application core:
   native desktop helpers and saves a private fallback file when neither a
   helper nor OSC 52 is available;
 - `tui/layout.py` derives compact-mode breakpoints from the terminal size;
-  narrow or short viewports hide the wordmark and role footer, render the
-  status bar as one line, bound the context panel, and keep modal widths and
-  heights relative to the screen;
-- `tui/widgets.py` contains the logo, status bar, message view, context panel,
-  approval modal, and selection menu;
+  narrow or short viewports shorten the status line, bound overlay content, and
+  keep modal widths and heights relative to the screen;
+- `tui/widgets.py` contains the legacy logo, role bar, and context widgets kept
+  for compatibility, the status bar, message view, help/workspace
+  `PanelScreen`, approval modal, and selection menu;
 - `tui/repl.py` is the plain line interface for `--no-tui`, pipes, and CI.
   It invokes the same session controller as the TUI, renders selections as
   numbered text prompts on an interactive terminal, and requires explicit
@@ -242,7 +244,10 @@ The `cli` package is an adapter between users and the application core:
 
 The TUI streams agent events into the conversation, opens a modal confirmation
 for sensitive tool calls, and uses modal menus for role, model, thinking level,
-and authentication selection. The line interface uses the same controller and
+and authentication selection. Context usage, active role, thinking level, and
+theme are shown on demand in the workspace overlay, and modal overlays inherit
+the active compact layout and return focus to the prompt when closed. The line
+interface uses the same controller and
 operation set: on an interactive terminal the same commands open numbered text
 choices, `/context` prints a plain-text snapshot, and `/auth` describes the
 available methods. Line mode streams only the assistant's answer text;

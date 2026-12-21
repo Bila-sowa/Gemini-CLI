@@ -2081,18 +2081,20 @@ DEFAULT_THEME = Theme(
 The primary terminal interface is a full-screen **Textual** application that
 implements the mockups in `documentation/ui/model/`:
 
-- ASCII `GEMINI CLI` wordmark, bordered status bar with version, model, and
-  quota, scrollable conversation with `User:` / `✦:` prefixes, bordered input,
-  and a role footer;
+- conversation-first layout with a single-line status bar (version, model,
+  thinking level, and context usage), scrollable conversation with `User:` /
+  `✦:` prefixes, and bordered input;
 - streaming assistant text, red errors, and a modal `ApprovalScreen` for
   sensitive tool calls;
 - a modal `MenuScreen` for `/role`, `/model`, and `/auth` with arrow
   navigation and Escape cancellation;
+- `F1` command/shortcut help, `F2` focus mode, `F3` or `/context` workspace
+  overlay with context usage, role, model, theme, and shortcuts;
 - `/help`, `/clear`, `/quota`, `/theme`, `/reset`, `/exit`, and `/quit`;
 - a `QuotaPanel` with colored five-hour and weekly bars;
 - dark and light palettes switched at runtime with `/theme`;
-- a compact responsive layout for narrow or short terminals that hides the
-  wordmark and role footer, uses one status line, and bounds modal dimensions.
+- a compact responsive layout for narrow or short terminals that shortens the
+  status line and bounds modal and overlay dimensions.
 
 `chat` launches the TUI on an interactive terminal. `--no-tui`, pipes, and CI
 use the plain line interface in `tui/repl.py`, which shares session commands
@@ -2101,6 +2103,8 @@ with the TUI through numbered text choices and keeps `/theme` full-screen-only.
 Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 `run_test()` pilot; `tests/unit/cli/test_tui_layout.py` covers compact
 breakpoints, resize behavior, and bounded modals;
+`tests/unit/cli/test_tui_workspace.py` covers the conversation-first shell,
+focus mode, overlay panels, and focus restoration;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2111,6 +2115,7 @@ breakpoints, resize behavior, and bounded modals;
 - [x] Role, model, and auth menus navigate with arrows and cancel with Escape.
 - [x] `/quota` shows colored bars; `/theme` switches dark and light.
 - [x] Small terminals use the compact layout and bounded modals.
+- [x] Focus mode and overlay panels keep the conversation primary.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---
