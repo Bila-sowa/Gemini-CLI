@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from textual.command import CommandPalette
 
+from gemini_cli.cli.session_options import MenuOption
 from gemini_cli.cli.tui.composer import TuiComposer
 from gemini_cli.cli.tui.palette import build_palette_actions
 from gemini_cli.cli.tui.widgets import MenuScreen, PanelScreen
@@ -171,6 +172,43 @@ async def test_palette_command_list_excludes_textual_system_actions() -> None:
             "Quit",
             "Clear conversation",
         }.isdisjoint(titles)
+
+
+@pytest.mark.parametrize("size", [(120, 40), (60, 20)])
+async def test_palette_width_matches_menu_width(
+    size: tuple[int, int],
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=size) as pilot:
+        await pilot.pause()
+        await pilot.press("ctrl+p")
+        await pilot.pause()
+        assert isinstance(app.screen, CommandPalette)
+        palette_input = app.screen.query_one("#--input")
+        palette_width = palette_input.region.width
+        palette_left = palette_input.region.x
+        palette_right = palette_input.region.right
+
+        await pilot.press("escape")
+        await pilot.pause()
+        app.push_screen(
+            MenuScreen(
+                [MenuOption("one", "First", "one")],
+                "Models:",
+                app._theme,
+            )
+        )
+        await pilot.pause()
+        menu = app.screen.query_one("#menu")
+        assert palette_width == menu.region.width
+        assert palette_left == menu.region.x
+        assert palette_right == menu.region.right
+        assert palette_width < app.size.width
+        assert palette_left > 0
+        assert palette_right < app.size.width
 
 
 async def test_palette_fits_compact_viewport() -> None:

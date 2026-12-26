@@ -2123,7 +2123,8 @@ caps, compact sizing, and empty input;
 `tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,
 the popup overlay, keyboard navigation, and compact limits;
 `tests/unit/cli/test_tui_palette.py` covers curated actions, `Ctrl+P`
-navigation, existing session flows, modal blocking, and active-turn safety;
+navigation, responsive palette width matching modal menus, existing session
+flows, modal blocking, and active-turn safety;
 `tests/unit/cli/test_stats.py` covers `/stats` in both interfaces, updated
 statistics output, read-only line behavior, `.env` persistence, and `F2`
 re-enabling the TUI bar;
@@ -2143,8 +2144,8 @@ re-enabling the TUI bar;
 - [x] The prompt supports auto-growing multiline input with bounded height.
 - [x] Slash commands and static argument choices autocomplete without
   changing Enter-to-submit behavior.
-- [x] `Ctrl+P` opens the curated command palette with safe active-turn
-  behavior.
+- [x] `Ctrl+P` opens the curated command palette at the same responsive width
+  as modal menus with safe active-turn behavior.
 - [x] `/stats` toggles the TUI statistics bar and persists
   `GEMINI_STATS_ENABLED`; line mode only reprints current statistics, and `F2`
   can restore the TUI bar.

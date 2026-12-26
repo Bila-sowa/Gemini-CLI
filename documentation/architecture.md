@@ -246,7 +246,9 @@ The `cli` package is an adapter between users and the application core:
   built-in `Ctrl+P` command palette. The app supplies them via
   `get_system_commands()`, replacing Textual's default system commands
   (screenshot, maximize, keys, quit) with UI actions and adapters over the
-  existing slash-command handlers;
+  existing slash-command handlers. The palette container uses the same
+  responsive width as modal menus (`90%`, capped at 84 columns) so it stays
+  clear of the screen edges;
 - `tui/layout.py` derives compact-mode breakpoints and wordmark visibility
   from the terminal size; narrow or short viewports shorten the status line,
   bound overlay content, and keep modal widths and heights relative to the

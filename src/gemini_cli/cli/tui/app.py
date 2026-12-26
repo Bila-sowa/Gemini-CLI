@@ -277,6 +277,10 @@ class GeminiApp(App[None]):
     Screen.compact #menu-list {
         max-height: 10;
     }
+    CommandPalette > Vertical {
+        width: 90%;
+        max-width: 84;
+    }
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [

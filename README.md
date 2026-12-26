@@ -179,8 +179,9 @@ that report it separately). Typing `/` opens command suggestions above the
 prompt: `Up`/`Down` selects, `Tab` completes the highlighted command or static
 argument choice, and `Esc` dismisses the popup without clearing the input.
 `Enter` still sends the typed text instead of executing a highlighted
-suggestion. `Ctrl+P` opens a searchable command palette for the statistics bar,
-workspace details, command help, and safe session commands such as `/model`,
+suggestion. `Ctrl+P` opens a searchable command palette at the same responsive
+width as the selection menus; it provides the statistics bar toggle, workspace
+details, command help, and safe session commands such as `/model`,
 `/role`, and `/thinking`; during an active turn it only offers the non-mutating
 UI actions. Line mode streams only the assistant's answer text; thinking and
 tool-call activity are rendered only in the full-screen TUI. `Ctrl+C` stops the
