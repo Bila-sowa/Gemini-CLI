@@ -40,6 +40,7 @@ from gemini_cli.cli.session_options import (
 )
 from gemini_cli.cli.slash_commands import (
     SLASH_COMMANDS,
+    CommandAction,
     CommandProblem,
     ResolvedCommand,
     SlashCommand,
@@ -331,7 +332,7 @@ async def _handle_slash(
             )
             + "\n"
         )
-    if result.stats_enabled is not None:
+    if spec.action is CommandAction.STATS:
         write(f"{_stats_summary(controller)}\n")
     return result.exit_requested
 

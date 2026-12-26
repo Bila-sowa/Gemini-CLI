@@ -24,25 +24,25 @@ def _isolate_project_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 def test_palette_actions_are_curated_and_marked_safe() -> None:
     calls: list[str] = []
     actions = build_palette_actions(
-        toggle_focus_mode=lambda: calls.append("focus"),
+        toggle_stats=lambda: calls.append("stats"),
         show_workspace=lambda: calls.append("workspace"),
         show_help=lambda: calls.append("help"),
         run_slash=lambda message: calls.append(message),
     )
     titles = [action.title for action in actions]
-    assert "Toggle focus mode" in titles
+    assert "Toggle statistics bar" in titles
     assert "Change model" in titles
     forbidden = {"Clear conversation", "Reset", "Quit", "Screenshot", "Maximize"}
     assert forbidden.isdisjoint(titles)
     assert all(action.title not in forbidden for action in actions)
 
     by_title = {action.title: action for action in actions}
-    assert by_title["Toggle focus mode"].safe_during_turn is True
+    assert by_title["Toggle statistics bar"].safe_during_turn is True
     assert by_title["Change model"].safe_during_turn is False
 
     for action in actions:
         action.callback()
-    assert calls[:3] == ["focus", "workspace", "help"]
+    assert calls[:3] == ["stats", "workspace", "help"]
     assert calls[3:] == ["/model", "/role", "/thinking", "/theme", "/auth"]
 
 
@@ -72,11 +72,12 @@ async def test_palette_runs_ui_action() -> None:
         await pilot.pause()
         await pilot.press("ctrl+p")
         await pilot.pause()
-        await pilot.press("f", "o", "c", "u", "s")
+        await pilot.press("s", "t", "a", "t")
         await pilot.pause(0.2)
         await pilot.press("enter")
-        await pilot.pause(0.2)
-        assert "focus-mode" in app.screen.classes
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "hide-stats" in app.screen.classes
         assert app.focused is app.query_one("#prompt", TuiComposer)
 
 
@@ -131,7 +132,7 @@ async def test_palette_exposes_only_safe_actions_during_active_turn() -> None:
         await pilot.press("h", "i", "enter")
         await pilot.pause(0.1)
         titles = {command[0] for command in app.get_system_commands(app.screen)}
-        assert "Toggle focus mode" in titles
+        assert "Toggle statistics bar" in titles
         assert "Show workspace details" in titles
         assert "Show command help" in titles
         assert "Change model" not in titles
@@ -154,7 +155,7 @@ async def test_palette_command_list_excludes_textual_system_actions() -> None:
         await pilot.pause()
         titles = {command[0] for command in app.get_system_commands(app.screen)}
         assert {
-            "Toggle focus mode",
+            "Toggle statistics bar",
             "Show workspace details",
             "Show command help",
             "Change model",

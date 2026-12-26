@@ -131,7 +131,6 @@ class GeminiApp(App[None]):
     #status-spacer {
         height: 3;
     }
-    Screen.focus-mode #status, Screen.focus-mode #status-spacer,
     Screen.hide-stats #status, Screen.hide-stats #status-spacer {
         display: none;
     }
@@ -282,7 +281,7 @@ class GeminiApp(App[None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("f1", "show_help", "Help"),
-        ("f2", "toggle_focus_mode", "Focus mode"),
+        ("f2", "toggle_stats", "Statistics"),
         ("f3", "show_workspace", "Workspace"),
         ("ctrl+q", "quit", "Quit"),
         ("escape", "stop_generation", "Stop"),
@@ -306,7 +305,6 @@ class GeminiApp(App[None]):
         self._waiting_delay = waiting_delay
         self._turn_active = False
         self._turn_runner: TurnRunner | None = None
-        self._focus_mode = False
         self._compact = False
         self._sticky_ready = False
         self._completion_candidates: tuple[SlashCompletion, ...] = ()
@@ -368,7 +366,6 @@ class GeminiApp(App[None]):
             not self.runtime.settings.stats_enabled,
             "hide-stats",
         )
-        screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
         if self._completion_candidates:
             self._refresh_completions()
@@ -869,14 +866,14 @@ class GeminiApp(App[None]):
         body.append_text(render_shortcuts_text(self._theme))
         self._show_modal(PanelScreen("Help", body, self._theme))
 
-    def action_toggle_focus_mode(self) -> None:
-        """Hide the remaining chrome while keeping conversation and prompt."""
+    def action_toggle_stats(self) -> None:
+        """Toggle the statistics bar through the shared /stats command."""
         self._hide_completions()
-        self._focus_mode = not self._focus_mode
-        self.screen.set_class(self._focus_mode, "focus-mode")
-        self.query_one("#prompt", TuiComposer).focus()
-        self._scroll_to_end()
-        self._queue_sticky_status_update()
+        self.run_worker(
+            self._handle_slash("/stats"),
+            group="stats",
+            exclusive=True,
+        )
 
     def action_command_palette(self) -> None:
         """Open the curated palette from the main workspace only."""
@@ -889,7 +886,7 @@ class GeminiApp(App[None]):
         """Yield curated palette actions and guard session changes mid-turn."""
         del screen
         actions = build_palette_actions(
-            toggle_focus_mode=self.action_toggle_focus_mode,
+            toggle_stats=self.action_toggle_stats,
             show_workspace=lambda: self.action_show_workspace(),
             show_help=self.action_show_help,
             run_slash=self._run_slash_from_palette,

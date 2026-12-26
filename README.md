@@ -162,22 +162,24 @@ The full-screen TUI and `chat --no-tui` share the same session commands.
 Without a TUI, `/model`, `/role`, and `/thinking` open numbered text choices on
 an interactive terminal, and accept explicit arguments in every mode;
 `/context` prints a plain-text snapshot and `/auth` lists the available
-methods. `/stats` toggles the statistics bar in the full-screen TUI. In line
-mode it prints the startup statistics line again with current model, role,
-thinking level, context usage, session token totals, and message count, and
-toggles the persisted statistics preference. The preference is stored as
-`GEMINI_STATS_ENABLED` in the project `.env`; when disabled, future TUI
-sessions start without the bar and line sessions omit the startup statistics
-line. In the full-screen TUI, `F1` opens the command and shortcut help,
-`F2` toggles focus mode (hiding the status line), and `F3` or `/context` opens
-the workspace overlay with context usage, role, model, theme, and shortcuts.
+methods. `/stats` toggles the statistics bar in the full-screen TUI and stores
+that preference as `GEMINI_STATS_ENABLED`; `F2` toggles the same bar, so it can
+re-enable a bar disabled by `/stats`. In line mode `/stats` is read-only: it
+prints the startup statistics line again with current model, role, thinking
+level, context usage, session token totals, and message count, without
+changing the stored preference or `.env`. When statistics are disabled, future
+TUI sessions start without the bar and line sessions omit the startup
+statistics line, while line `/stats` still reprints the current statistics on
+demand. In the full-screen TUI, `F1` opens the command and shortcut help and
+`F3` or `/context` opens the workspace overlay with context usage, role, model,
+theme, and shortcuts.
 The prompt grows from one to several lines as needed; `Enter` sends the
 message and `Ctrl+J` inserts a newline (as does `Shift+Enter` on terminals
 that report it separately). Typing `/` opens command suggestions above the
 prompt: `Up`/`Down` selects, `Tab` completes the highlighted command or static
 argument choice, and `Esc` dismisses the popup without clearing the input.
 `Enter` still sends the typed text instead of executing a highlighted
-suggestion. `Ctrl+P` opens a searchable command palette for focus mode,
+suggestion. `Ctrl+P` opens a searchable command palette for the statistics bar,
 workspace details, command help, and safe session commands such as `/model`,
 `/role`, and `/thinking`; during an active turn it only offers the non-mutating
 UI actions. Line mode streams only the assistant's answer text; thinking and
@@ -216,8 +218,8 @@ with `uv run` when using the local checkout.
   also share session commands, runtime rebuilding, context reporting, and turn
   cancellation; only the presentation differs.
   Non-interactive runs fail closed when a tool needs approval.
-- **Rich terminal workflow.** A conversation-first layout, focus mode,
-  on-demand overlay panels, a toggleable `/stats` statistics bar, slash-command
+- **Rich terminal workflow.** A conversation-first layout, on-demand overlay
+  panels, a toggleable `/stats` statistics bar (also `F2`), slash-command
   autocomplete with argument suggestions, a curated `Ctrl+P` command palette,
   streaming GitHub-flavored Markdown,
   collapsible thought and tool activity,

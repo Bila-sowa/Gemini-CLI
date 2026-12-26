@@ -370,7 +370,7 @@ class ContextPanel(Static):
 
 SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("F1", "Help"),
-    ("F2", "Focus mode"),
+    ("F2", "Toggle statistics bar (focus mode)"),
     ("F3", "Workspace details"),
     ("Ctrl+J", "New line in prompt"),
     ("Tab", "Accept slash-command suggestion"),

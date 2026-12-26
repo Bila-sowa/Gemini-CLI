@@ -44,10 +44,14 @@ async def test_default_shell_is_conversation_first() -> None:
         assert conversation.region.height >= 32
 
 
-async def test_focus_mode_hides_status_and_header_spacing() -> None:
+async def test_f2_toggles_statistics_bar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
-    app = GeminiApp(FakeRuntime())
+    monkeypatch.delenv("GEMINI_STATS_ENABLED", raising=False)
+    runtime = FakeRuntime()
+    app = GeminiApp(runtime)
 
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
@@ -57,21 +61,25 @@ async def test_focus_mode_hides_status_and_header_spacing() -> None:
         normal_height = conversation.region.height
 
         await pilot.press("f2")
+        await app.workers.wait_for_complete()
         await pilot.pause()
-        assert "focus-mode" in app.screen.classes
+        assert "hide-stats" in app.screen.classes
         assert status.display is False
         assert spacer.display is False
         assert conversation.region.height == normal_height
+        assert runtime.settings.stats_enabled is False
 
         await pilot.press("f2")
+        await app.workers.wait_for_complete()
         await pilot.pause()
-        assert "focus-mode" not in app.screen.classes
+        assert "hide-stats" not in app.screen.classes
         assert status.display is True
         assert spacer.display is True
         assert status.region.y == spacer.region.y
+        assert runtime.settings.stats_enabled is True
 
 
-async def test_focus_mode_survives_resize() -> None:
+async def test_hidden_statistics_survive_resize() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
     app = GeminiApp(FakeRuntime())
@@ -79,12 +87,38 @@ async def test_focus_mode_survives_resize() -> None:
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         await pilot.press("f2")
+        await app.workers.wait_for_complete()
         await pilot.pause()
 
         await pilot.resize_terminal(80, 24)
         await pilot.pause()
-        assert "focus-mode" in app.screen.classes
+        assert "hide-stats" in app.screen.classes
         assert app.query_one(StatusBar).display is False
+
+
+async def test_f2_reenables_statistics_disabled_by_command() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    runtime = FakeRuntime()
+    app = GeminiApp(runtime)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        composer = app.query_one("#prompt")
+        composer.value = "/stats"
+        await pilot.pause()
+        await pilot.press("enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert runtime.settings.stats_enabled is False
+        assert app.query_one(StatusBar).display is False
+
+        await pilot.press("f2")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert runtime.settings.stats_enabled is True
+        assert app.query_one(StatusBar).display is True
+        assert app.query_one("#status-spacer").display is True
 
 
 async def test_workspace_panel_shows_session_details_and_restores_focus() -> None:
@@ -124,7 +158,7 @@ async def test_help_panel_lists_commands_and_shortcuts() -> None:
         assert "Commands:" in body
         assert "/model" in body
         assert "Shortcuts" in body
-        assert "Focus mode" in body
+        assert "Toggle statistics bar" in body
 
         await pilot.press("escape")
         await pilot.pause()

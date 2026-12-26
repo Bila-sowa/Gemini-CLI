@@ -18,7 +18,7 @@ class PaletteAction:
 
 def build_palette_actions(
     *,
-    toggle_focus_mode: Callable[[], None],
+    toggle_stats: Callable[[], None],
     show_workspace: Callable[[], None],
     show_help: Callable[[], None],
     run_slash: Callable[[str], None],
@@ -26,9 +26,9 @@ def build_palette_actions(
     """Build the curated palette without exposing destructive operations."""
     return (
         PaletteAction(
-            "Toggle focus mode",
-            "Hide or restore the status line and keep the conversation primary.",
-            toggle_focus_mode,
+            "Toggle statistics bar",
+            "Show or hide the statistics bar (/stats or F2).",
+            toggle_stats,
         ),
         PaletteAction(
             "Show workspace details",

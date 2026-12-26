@@ -173,7 +173,9 @@ class SessionController:
             case CommandAction.CONTEXT:
                 return self.context()
             case CommandAction.STATS:
-                return self.toggle_stats()
+                if fullscreen:
+                    return self.toggle_stats()
+                return CommandResult()
             case CommandAction.THEME:
                 # Theme application belongs to the full-screen presentation.
                 return CommandResult(handled=False)

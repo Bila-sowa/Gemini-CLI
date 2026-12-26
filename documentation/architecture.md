@@ -219,11 +219,12 @@ The `cli` package is an adapter between users and the application core:
   and context usage), a scrollable conversation whose first item is the
   `GEMINI CLI` wordmark, and a prompt. The wordmark scrolls with the
   transcript and is restored after `/clear`; the status bar starts beneath it
-  and sticks to the top of the conversation while scrolling. `/stats` toggles
-  this statistics bar and persists the choice as `GEMINI_STATS_ENABLED`, so a
-  disabled bar stays hidden on later launches. `F1` opens command and shortcut
-  help, `F2` toggles focus mode, `F3` or `/context` opens the workspace
-  overlay, and `Esc` stops the active turn outside modals;
+  and sticks to the top of the conversation while scrolling. `/stats` and
+  `F2` toggle this statistics bar and persist the choice as
+  `GEMINI_STATS_ENABLED`, so a disabled bar stays hidden on later launches
+  and either control can re-enable it. `F1` opens command and shortcut help,
+  `F3` or `/context` opens the workspace overlay, and `Esc` stops the active
+  turn outside modals;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
@@ -260,7 +261,7 @@ The `cli` package is an adapter between users and the application core:
   numbered text prompts on an interactive terminal, requires explicit
   arguments when input is not interactive, prints the statistics line on
   startup when enabled, and repeats the updated statistics line whenever
-  `/stats` is invoked;
+  `/stats` is invoked without changing any setting;
 - `tui/themes.py` keeps the dark and light palettes separate from behavior and
   derives the Textual themes used by Markdown blocks. The app CSS uses Textual
   theme variables (`$background`, `$surface`, `$primary`, `$text`) so modal
@@ -273,15 +274,17 @@ and authentication selection. The wordmark lives inside the scrolling
 transcript rather than staying pinned to the screen. The status bar is an
 overlay that follows its flow spacer below the wordmark and clamps to the top
 of the conversation once that spacer scrolls past the viewport, giving a
-sticky header with a rounded frame and padded spacing. `/stats` toggles the
-statistics bar and persists `GEMINI_STATS_ENABLED`; the same preference hides
-the line-mode startup line. Context usage, active role, thinking level, and
-theme are shown on demand in the workspace overlay, and modal overlays inherit
-the active compact layout and return focus to the prompt when closed. The line
-interface uses the same controller and operation set: on an interactive
-terminal the same commands open numbered text choices, `/context` prints a
-plain-text snapshot, `/auth` describes the available methods, and `/stats`
-reprints the startup statistics line with the latest session totals. Line mode
+sticky header with a rounded frame and padded spacing. `/stats` and `F2`
+toggle the statistics bar and persist `GEMINI_STATS_ENABLED`. The line
+interface reads that shared preference for its startup statistics line, but
+its own `/stats` command is read-only: it reprints the startup statistics line
+with the latest session totals and never changes the preference or `.env`.
+Context usage, active role, thinking level, and theme are shown on demand in
+the workspace overlay, and modal overlays inherit the active compact layout and
+return focus to the prompt when closed. The line interface uses the same
+controller and operation set: on an interactive terminal the same commands
+open numbered text choices, `/context` prints a plain-text snapshot, and
+`/auth` describes the available methods. Line mode
 streams only the assistant's answer text;
 thinking and tool-call activity remain TUI-only presentation. In a non-TTY pipe
 or CI run it never prompts for a missing argument, requires no interactive
@@ -310,7 +313,7 @@ while a turn is active; compact viewports show fewer rows.
 The `Ctrl+P` command palette is available from the main workspace and is
 blocked while another modal is open. It reuses the existing slash-command
 handlers for model, role, thinking level, theme, and authentication, and adds
-focus mode, workspace details, and command help. Destructive operations
+the statistics-bar toggle, workspace details, and command help. Destructive operations
 (`/clear`, `/reset`) are intentionally not exposed. During an active turn only
 the non-mutating UI actions remain in the palette.
 

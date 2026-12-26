@@ -2091,11 +2091,12 @@ implements the mockups in `documentation/ui/model/`:
   sensitive tool calls;
 - a modal `MenuScreen` for `/role`, `/model`, and `/auth` with arrow
   navigation and Escape cancellation;
-- `F1` command/shortcut help, `F2` focus mode, `F3` or `/context` workspace
-  overlay with context usage, role, model, theme, and shortcuts;
-- `/stats` toggles the statistics bar in both interfaces; the preference is
-  persisted as `GEMINI_STATS_ENABLED` in `.env`, and line mode repeats the
-  updated statistics line (model, role, thinking, context, tokens, messages);
+- `F1` command/shortcut help, `F2` statistics-bar toggle, `F3` or `/context`
+  workspace overlay with context usage, role, model, theme, and shortcuts;
+- `/stats` toggles the statistics bar in the TUI and persists the shared
+  `GEMINI_STATS_ENABLED` preference; in line mode it is read-only and repeats
+  the updated statistics line (model, role, thinking, context, tokens,
+  messages) without changing the preference or `.env`;
 - slash-command autocomplete above the prompt with `Up`/`Down` navigation,
   `Tab` acceptance, `Esc` dismissal, and static argument suggestions;
 - a curated `Ctrl+P` command palette for UI actions and safe session commands,
@@ -2115,8 +2116,8 @@ Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 `run_test()` pilot; `tests/unit/cli/test_tui_layout.py` covers compact
 breakpoints, resize behavior, and bounded modals;
 `tests/unit/cli/test_tui_workspace.py` covers the conversation-first shell,
-scrolling wordmark, sticky status bar, `/clear` remounting, focus mode, overlay
-panels, and focus restoration;
+scrolling wordmark, sticky status bar, `/clear` remounting, statistics-bar
+toggles, overlay panels, and focus restoration;
 `tests/unit/cli/test_tui_composer.py` covers multiline submission, growth
 caps, compact sizing, and empty input;
 `tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,
@@ -2124,7 +2125,8 @@ the popup overlay, keyboard navigation, and compact limits;
 `tests/unit/cli/test_tui_palette.py` covers curated actions, `Ctrl+P`
 navigation, existing session flows, modal blocking, and active-turn safety;
 `tests/unit/cli/test_stats.py` covers `/stats` in both interfaces, updated
-statistics output, and `.env` persistence;
+statistics output, read-only line behavior, `.env` persistence, and `F2`
+re-enabling the TUI bar;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2137,14 +2139,15 @@ statistics output, and `.env` persistence;
 - [x] Role, model, and auth menus navigate with arrows and cancel with Escape.
 - [x] `/quota` shows colored bars; `/theme` switches dark and light.
 - [x] Small terminals use the compact layout and bounded modals.
-- [x] Focus mode and overlay panels keep the conversation primary.
+- [x] Statistics-bar toggles and overlay panels keep the conversation primary.
 - [x] The prompt supports auto-growing multiline input with bounded height.
 - [x] Slash commands and static argument choices autocomplete without
   changing Enter-to-submit behavior.
 - [x] `Ctrl+P` opens the curated command palette with safe active-turn
   behavior.
-- [x] `/stats` toggles the statistics bar in the TUI, repeats updated
-  statistics in line mode, and persists `GEMINI_STATS_ENABLED` in `.env`.
+- [x] `/stats` toggles the TUI statistics bar and persists
+  `GEMINI_STATS_ENABLED`; line mode only reprints current statistics, and `F2`
+  can restore the TUI bar.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

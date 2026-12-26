@@ -155,7 +155,10 @@ async def test_tui_respects_persisted_disabled_stats_at_startup(
 ) -> None:
     from gemini_cli.cli.tui.app import GeminiApp
 
-    (tmp_path / ".env").write_text("GEMINI_STATS_ENABLED=false\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(
+        "GEMINI_STATS_ENABLED=false\n",
+        encoding="utf-8",
+    )
     settings = Settings(_env_file=tmp_path / ".env")
     assert settings.stats_enabled is False
 
@@ -183,7 +186,7 @@ async def test_tui_respects_persisted_disabled_stats_at_startup(
         assert app.query_one("#status-spacer").display is True
 
 
-async def test_line_mode_duplicates_updated_stats_and_persists(
+async def test_line_mode_duplicates_updated_stats_without_toggling_state(
     tmp_path: Path,
 ) -> None:
     runtime = FakeRuntime()
@@ -213,15 +216,14 @@ async def test_line_mode_duplicates_updated_stats_and_persists(
     assert "role: poet • thinking: low" in text
     assert "context: 130k/1.0M (12.5%)" in text
     assert "tokens: 0 (0 in / 0 out) • messages: 0" in text
-    assert "Stats: off" in text
-    assert "Stats: on" in text
+    assert "Stats: off" not in text
+    assert "Stats: on" not in text
+    assert "Saved GEMINI_STATS_ENABLED" not in text
     assert runtime.settings.stats_enabled is True
-    assert (tmp_path / ".env").read_text(encoding="utf-8").strip() == (
-        "GEMINI_STATS_ENABLED=true"
-    )
+    assert not (tmp_path / ".env").exists()
 
 
-async def test_line_startup_stats_can_be_disabled_and_restored_with_command(
+async def test_line_stats_reprints_even_when_startup_stats_are_disabled(
     tmp_path: Path,
 ) -> None:
     runtime = FakeRuntime()
@@ -244,10 +246,9 @@ async def test_line_startup_stats_can_be_disabled_and_restored_with_command(
         output=write,
     )
     text = "".join(parts)
-    assert "Stats: on" in text
+    assert "Stats: on" not in text
+    assert "Stats: off" not in text
     assert text.count("GEMINI CLI v") == 1
     assert "tokens: 0 (0 in / 0 out)" in text
-    assert runtime.settings.stats_enabled is True
-    assert (tmp_path / ".env").read_text(encoding="utf-8").strip() == (
-        "GEMINI_STATS_ENABLED=true"
-    )
+    assert runtime.settings.stats_enabled is False
+    assert not (tmp_path / ".env").exists()

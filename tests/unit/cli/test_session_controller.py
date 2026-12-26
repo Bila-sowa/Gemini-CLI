@@ -14,6 +14,11 @@ from gemini_cli.cli.session_controller import (
     persist_env_choice,
 )
 from gemini_cli.cli.session_options import MenuOption
+from gemini_cli.cli.slash_commands import (
+    ResolvedCommand,
+    parse_slash_command,
+    resolve_command,
+)
 from gemini_cli.config import Settings
 from gemini_cli.core.context_tracker import ContextWindowStatus
 from gemini_cli.core.session import Session
@@ -284,6 +289,29 @@ def test_toggle_stats_updates_runtime_and_persists_each_change(
     assert runtime.settings.stats_enabled is True
     assert enabled.messages[0] == "Stats: on"
     assert saved[-1] == ("GEMINI_STATS_ENABLED", "true")
+
+
+async def test_line_stats_execution_is_read_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = FakeRuntime()
+    controller = SessionController(runtime)  # type: ignore[arg-type]
+    saved: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.set_env_value",
+        lambda _path, key, value: saved.append((key, value)),
+    )
+    command = parse_slash_command("/stats")
+    assert command is not None
+    resolution = resolve_command(command, fullscreen=False)
+    assert isinstance(resolution, ResolvedCommand)
+
+    result = await controller.execute(resolution, fullscreen=False)
+
+    assert result.messages == ()
+    assert result.stats_enabled is None
+    assert runtime.settings.stats_enabled is True
+    assert saved == []
 
 
 async def test_persist_env_choice_reports_failures(
