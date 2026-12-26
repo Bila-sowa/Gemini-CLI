@@ -2093,6 +2093,9 @@ implements the mockups in `documentation/ui/model/`:
   navigation and Escape cancellation;
 - `F1` command/shortcut help, `F2` focus mode, `F3` or `/context` workspace
   overlay with context usage, role, model, theme, and shortcuts;
+- `/stats` toggles the statistics bar in both interfaces; the preference is
+  persisted as `GEMINI_STATS_ENABLED` in `.env`, and line mode repeats the
+  updated statistics line (model, role, thinking, context, tokens, messages);
 - slash-command autocomplete above the prompt with `Up`/`Down` navigation,
   `Tab` acceptance, `Esc` dismissal, and static argument suggestions;
 - a curated `Ctrl+P` command palette for UI actions and safe session commands,
@@ -2120,6 +2123,8 @@ caps, compact sizing, and empty input;
 the popup overlay, keyboard navigation, and compact limits;
 `tests/unit/cli/test_tui_palette.py` covers curated actions, `Ctrl+P`
 navigation, existing session flows, modal blocking, and active-turn safety;
+`tests/unit/cli/test_stats.py` covers `/stats` in both interfaces, updated
+statistics output, and `.env` persistence;
 `tests/unit/cli/test_slash_commands.py` covers parsing and line-mode dispatch.
 
 - [x] `chat` opens the full-screen UI on a terminal and falls back to lines
@@ -2138,6 +2143,8 @@ navigation, existing session flows, modal blocking, and active-turn safety;
   changing Enter-to-submit behavior.
 - [x] `Ctrl+P` opens the curated command palette with safe active-turn
   behavior.
+- [x] `/stats` toggles the statistics bar in the TUI, repeats updated
+  statistics in line mode, and persists `GEMINI_STATS_ENABLED` in `.env`.
 - [x] All tests pass: `uv run pytest tests/unit/cli/`.
 
 ---

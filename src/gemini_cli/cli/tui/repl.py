@@ -33,6 +33,7 @@ from gemini_cli.cli.session_options import (
     model_options,
     provider_label,
     render_context_summary,
+    render_stats_summary,
     role_options,
     theme_options,
     thinking_options,
@@ -239,22 +240,19 @@ async def run_repl(
             write if is_interactive or output is not None else _echo_stderr
         )
 
-    settings = runtime.settings
-    thinking = thinking_display(settings.model, settings.thinking_level)
-    write(
-        f"GEMINI CLI v{__version__} • model: {settings.model} • "
-        f"role: {settings.role} • thinking: {thinking}\n\n"
-    )
-    _write_notice(
-        thinking_unavailable_notice(settings.model, settings.thinking_level),
-        diagnostic_write,
-    )
     approval = approval_callback if is_interactive else None
     if approval is None and is_interactive:
         approval = ConsoleApprovalCallback(input_func=read)
     controller = SessionController(
         runtime,
         approval_callback=approval,
+    )
+    settings = controller.runtime.settings
+    if settings.stats_enabled:
+        write(f"{_stats_summary(controller)}\n\n")
+    _write_notice(
+        thinking_unavailable_notice(settings.model, settings.thinking_level),
+        diagnostic_write,
     )
     chooser: ChoiceProvider | None = (
         TextChoiceProvider(input_func=read, output=write) if is_interactive else None
@@ -333,7 +331,25 @@ async def _handle_slash(
             )
             + "\n"
         )
+    if result.stats_enabled is not None:
+        write(f"{_stats_summary(controller)}\n")
     return result.exit_requested
+
+
+def _stats_summary(controller: SessionController) -> str:
+    """Render current session statistics with freshly observed context usage."""
+    controller.runtime.agent.refresh_context(controller.session)
+    settings = controller.runtime.settings
+    return render_stats_summary(
+        version=__version__,
+        model=settings.model,
+        role=settings.role,
+        thinking=thinking_display(settings.model, settings.thinking_level),
+        context=controller.runtime.context_window.status(),
+        input_tokens=controller.session.total_input_tokens,
+        output_tokens=controller.session.total_output_tokens,
+        message_count=len(controller.session.messages),
+    )
 
 
 async def _run_turn(
@@ -421,6 +437,7 @@ __all__ = [
     "provider_label",
     "render_context_summary",
     "render_help",
+    "render_stats_summary",
     "role_options",
     "run_repl",
     "set_env_value",

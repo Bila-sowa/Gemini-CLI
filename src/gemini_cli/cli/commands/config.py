@@ -20,7 +20,7 @@ from gemini_cli.config.settings import global_config_path
 _ERROR_COLOR = typer.colors.RED
 _BLOCKED_FIELDS = frozenset({"api_key", "allowed_roots", "base_url", "mcp_config_path"})
 _GLOBAL_ONLY_FIELDS = frozenset({"base_url", "mcp_config_path"})
-_BOOL_FIELDS = frozenset({"mcp_enabled", "telemetry_enabled"})
+_BOOL_FIELDS = frozenset({"mcp_enabled", "stats_enabled", "telemetry_enabled"})
 _INT_FIELDS = frozenset(
     {
         "max_agent_iterations",

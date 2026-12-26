@@ -68,6 +68,9 @@ DEFAULT_THINKING_LEVEL: str = AUTO_THINKING_LEVEL
 DEFAULT_THEME_NAME: str = "dark"
 AVAILABLE_THEMES: tuple[str, ...] = ("dark", "light")
 
+# Statistics
+DEFAULT_STATS_ENABLED: bool = True
+
 # Model Context Protocol
 DEFAULT_MCP_ENABLED: bool = True
 DEFAULT_MCP_CALL_TIMEOUT_SECONDS: int = 30

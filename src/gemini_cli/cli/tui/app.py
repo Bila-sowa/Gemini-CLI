@@ -131,7 +131,8 @@ class GeminiApp(App[None]):
     #status-spacer {
         height: 3;
     }
-    Screen.focus-mode #status, Screen.focus-mode #status-spacer {
+    Screen.focus-mode #status, Screen.focus-mode #status-spacer,
+    Screen.hide-stats #status, Screen.hide-stats #status-spacer {
         display: none;
     }
     #conversation {
@@ -363,6 +364,10 @@ class GeminiApp(App[None]):
         screen = self.screen
         screen.set_class(layout.compact, "compact")
         screen.set_class(not layout.show_logo, "hide-logo")
+        screen.set_class(
+            not self.runtime.settings.stats_enabled,
+            "hide-stats",
+        )
         screen.set_class(self._focus_mode, "focus-mode")
         self.query_one(StatusBar).set_compact(layout.compact)
         if self._completion_candidates:
@@ -595,6 +600,10 @@ class GeminiApp(App[None]):
             self._queue_sticky_status_update()
         for notice in result.messages:
             self._write_info(notice)
+        if result.stats_enabled is not None:
+            self.screen.set_class(not result.stats_enabled, "hide-stats")
+            self._refresh_status()
+            self._queue_sticky_status_update()
         if result.context_status is not None:
             self.action_show_workspace(result.context_status)
         if result.session_cleared or result.runtime_changed:

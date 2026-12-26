@@ -188,6 +188,31 @@ def render_context_summary(
     )
 
 
+def render_stats_summary(
+    *,
+    version: str,
+    model: str,
+    role: str,
+    thinking: str,
+    context: ContextWindowStatus,
+    input_tokens: int,
+    output_tokens: int,
+    message_count: int,
+) -> str:
+    """Render the updated statistics line used by the line interface."""
+    total_tokens = input_tokens + output_tokens
+    return (
+        f"GEMINI CLI v{version} • model: {model} • role: {role} • "
+        f"thinking: {thinking} • context: "
+        f"{compact_tokens(context.used_tokens)}/"
+        f"{compact_tokens(context.budget_tokens)} "
+        f"({context.percentage:.1f}%) • tokens: "
+        f"{compact_tokens(total_tokens)} "
+        f"({compact_tokens(input_tokens)} in / "
+        f"{compact_tokens(output_tokens)} out) • messages: {message_count}"
+    )
+
+
 __all__ = [
     "AUTH_DETAILS",
     "AUTH_OPTIONS",
@@ -201,6 +226,7 @@ __all__ = [
     "model_options",
     "provider_label",
     "render_context_summary",
+    "render_stats_summary",
     "role_options",
     "theme_options",
     "thinking_options",

@@ -35,6 +35,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_ROLE,
     DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     DEFAULT_SHELL_TIMEOUT_SECONDS,
+    DEFAULT_STATS_ENABLED,
     DEFAULT_TELEMETRY_ENABLED,
     DEFAULT_THEME_NAME,
     DEFAULT_THINKING_LEVEL,
@@ -141,6 +142,9 @@ class Settings(BaseSettings):
 
     # --- Terminal theme ---
     theme: str = Field(default=DEFAULT_THEME_NAME)
+
+    # --- Statistics ---
+    stats_enabled: bool = Field(default=DEFAULT_STATS_ENABLED)
 
     # --- Model Context Protocol ---
     mcp_enabled: bool = Field(default=DEFAULT_MCP_ENABLED)

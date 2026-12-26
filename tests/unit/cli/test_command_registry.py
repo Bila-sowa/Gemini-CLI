@@ -57,6 +57,7 @@ def test_every_canonical_name_resolves_to_its_command() -> None:
         ("/themes", CommandAction.THEME),
         ("/ctx", CommandAction.CONTEXT),
         ("/window", CommandAction.CONTEXT),
+        ("/stat", CommandAction.STATS),
         ("/h", CommandAction.HELP),
         ("/?", CommandAction.HELP),
         ("/m", CommandAction.MODEL),
@@ -84,6 +85,7 @@ def test_aliases_resolve_to_the_expected_command(
         ("/thi", CommandAction.THINKING),
         ("/the", CommandAction.THEME),
         ("/con", CommandAction.CONTEXT),
+        ("/sta", CommandAction.STATS),
         ("/qui", CommandAction.EXIT),
         ("/win", CommandAction.CONTEXT),
     ],
@@ -202,6 +204,7 @@ def test_help_reports_unknown_commands_with_a_suggestion() -> None:
         ("/theme dark", None),
         ("/help model", None),
         ("/clear extra", "/clear does not take arguments."),
+        ("/stats extra", "/stats does not take arguments."),
         ("/exit now", "/exit does not take arguments."),
     ],
 )

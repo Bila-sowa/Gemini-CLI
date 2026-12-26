@@ -80,6 +80,7 @@ class CommandResult:
     runtime_changed: bool = False
     session_cleared: bool = False
     context_status: ContextWindowStatus | None = None
+    stats_enabled: bool | None = None
     exit_requested: bool = False
     handled: bool = True
 
@@ -109,6 +110,7 @@ def _combine(
         runtime_changed=result.runtime_changed,
         session_cleared=result.session_cleared,
         context_status=result.context_status,
+        stats_enabled=result.stats_enabled,
         exit_requested=result.exit_requested,
         handled=result.handled,
     )
@@ -170,6 +172,8 @@ class SessionController:
                 return await self.auth(chooser)
             case CommandAction.CONTEXT:
                 return self.context()
+            case CommandAction.STATS:
+                return self.toggle_stats()
             case CommandAction.THEME:
                 # Theme application belongs to the full-screen presentation.
                 return CommandResult(handled=False)
@@ -210,6 +214,22 @@ class SessionController:
         self.runtime.agent.refresh_context(self.session)
         return CommandResult(
             context_status=self.runtime.context_window.status(),
+        )
+
+    def toggle_stats(self) -> CommandResult:
+        """Toggle statistics display and persist the choice for future sessions."""
+        enabled = not self.runtime.settings.stats_enabled
+        self.runtime.settings.stats_enabled = enabled
+        messages = [f"Stats: {'on' if enabled else 'off'}"]
+        messages.extend(
+            persist_env_choice(
+                "GEMINI_STATS_ENABLED",
+                "true" if enabled else "false",
+            )
+        )
+        return CommandResult(
+            messages=tuple(messages),
+            stats_enabled=enabled,
         )
 
     async def auth(

@@ -155,13 +155,20 @@ gemini-cli-py chat --no-tui
 
 Both `chat` and `run` accept `--model`, `--role`, and `--thinking` overrides.
 Inside interactive chat, `/help` lists the available commands, including
-`/model`, `/role`, `/thinking`, `/context`, `/theme`, `/clear`, and `/exit`.
+`/model`, `/role`, `/thinking`, `/context`, `/stats`, `/theme`, `/clear`, and
+`/exit`.
 
 The full-screen TUI and `chat --no-tui` share the same session commands.
 Without a TUI, `/model`, `/role`, and `/thinking` open numbered text choices on
 an interactive terminal, and accept explicit arguments in every mode;
 `/context` prints a plain-text snapshot and `/auth` lists the available
-methods. In the full-screen TUI, `F1` opens the command and shortcut help,
+methods. `/stats` toggles the statistics bar in the full-screen TUI. In line
+mode it prints the startup statistics line again with current model, role,
+thinking level, context usage, session token totals, and message count, and
+toggles the persisted statistics preference. The preference is stored as
+`GEMINI_STATS_ENABLED` in the project `.env`; when disabled, future TUI
+sessions start without the bar and line sessions omit the startup statistics
+line. In the full-screen TUI, `F1` opens the command and shortcut help,
 `F2` toggles focus mode (hiding the status line), and `F3` or `/context` opens
 the workspace overlay with context usage, role, model, theme, and shortcuts.
 The prompt grows from one to several lines as needed; `Enter` sends the
@@ -210,9 +217,9 @@ with `uv run` when using the local checkout.
   cancellation; only the presentation differs.
   Non-interactive runs fail closed when a tool needs approval.
 - **Rich terminal workflow.** A conversation-first layout, focus mode,
-  on-demand overlay panels, slash-command autocomplete with argument
-  suggestions, a curated `Ctrl+P` command palette, streaming GitHub-flavored
-  Markdown,
+  on-demand overlay panels, a toggleable `/stats` statistics bar, slash-command
+  autocomplete with argument suggestions, a curated `Ctrl+P` command palette,
+  streaming GitHub-flavored Markdown,
   collapsible thought and tool activity,
   estimated context-window usage, dark/light themes, code copying, and Escape
   cancellation are built into the TUI. The `GEMINI CLI` wordmark is the first
@@ -233,8 +240,8 @@ with `uv run` when using the local checkout.
   pipeline.
 - **Project-aware.** Typed layered settings, `GEMINI.md`/`AGENTS.md`/`AGENT.md`
   context, assistant roles, and slash commands. Interactive model, role,
-  thinking, and theme changes are persisted in the project `.env` file;
-  command-line overrides are not persisted.
+  thinking, theme, and `/stats` changes are persisted in the project `.env`
+  file; command-line overrides are not persisted.
 - **Observable without exposing prompts.** JSONL application logs, optional
   telemetry, secret redaction, and no prompt content or raw tool arguments in
   telemetry events.

@@ -34,6 +34,7 @@ class CommandAction(StrEnum):
     AUTH = "auth"
     RESET = "reset"
     CONTEXT = "context"
+    STATS = "stats"
     THEME = "theme"
     EXIT = "exit"
 
@@ -116,6 +117,12 @@ COMMANDS: tuple[CommandSpec, ...] = (
         "context",
         ("ctx", "window"),
         "Show the context window panel.",
+    ),
+    CommandSpec(
+        CommandAction.STATS,
+        "stats",
+        ("stat",),
+        "Toggle or show session statistics.",
     ),
     CommandSpec(
         CommandAction.THEME,

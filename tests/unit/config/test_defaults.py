@@ -26,6 +26,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_ROLE,
     DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     DEFAULT_SHELL_TIMEOUT_SECONDS,
+    DEFAULT_STATS_ENABLED,
     DEFAULT_TELEMETRY_ENABLED,
     DEFAULT_THEME_NAME,
     DEFAULT_THINKING_LEVEL,
@@ -119,6 +120,11 @@ def test_instruction_files_are_declared() -> None:
     assert "AGENTS.md" in PROJECT_INSTRUCTION_FILES
     assert "AGENT.md" in PROJECT_INSTRUCTION_FILES
     assert all(name.endswith(".md") for name in PROJECT_INSTRUCTION_FILES)
+
+
+def test_statistics_are_enabled_by_default() -> None:
+    """The status bar and statistics line stay visible until toggled off."""
+    assert DEFAULT_STATS_ENABLED is True
 
 
 def test_telemetry_is_disabled_by_default() -> None:

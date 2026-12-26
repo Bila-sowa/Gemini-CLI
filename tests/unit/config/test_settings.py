@@ -27,6 +27,7 @@ from gemini_cli.config.defaults import (
     DEFAULT_ROLE,
     DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     DEFAULT_SHELL_TIMEOUT_SECONDS,
+    DEFAULT_STATS_ENABLED,
     DEFAULT_TELEMETRY_ENABLED,
     DEFAULT_THEME_NAME,
     DEFAULT_THINKING_LEVEL,
@@ -80,6 +81,7 @@ def test_defaults_apply_without_configuration() -> None:
     assert settings.role == DEFAULT_ROLE
     assert settings.thinking_level == DEFAULT_THINKING_LEVEL
     assert settings.theme == DEFAULT_THEME_NAME
+    assert settings.stats_enabled is DEFAULT_STATS_ENABLED
     assert settings.mcp_enabled is DEFAULT_MCP_ENABLED
     assert settings.mcp_config_path == ""
     assert settings.mcp_call_timeout_seconds == DEFAULT_MCP_CALL_TIMEOUT_SECONDS
@@ -96,6 +98,7 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("GEMINI_ROLE", "  CODE  ")
     monkeypatch.setenv("GEMINI_THINKING_LEVEL", "  HIGH  ")
     monkeypatch.setenv("GEMINI_THEME", "  LIGHT  ")
+    monkeypatch.setenv("GEMINI_STATS_ENABLED", "false")
     monkeypatch.setenv("GEMINI_MCP_ENABLED", "false")
     monkeypatch.setenv("GEMINI_MCP_CONFIG_PATH", "/tmp/servers.toml")
     monkeypatch.setenv("GEMINI_MCP_CALL_TIMEOUT_SECONDS", "45")
@@ -112,6 +115,7 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.role == "code"
     assert settings.thinking_level == "high"
     assert settings.theme == "light"
+    assert settings.stats_enabled is False
     assert settings.mcp_enabled is False
     assert settings.mcp_config_path == "/tmp/servers.toml"
     assert settings.mcp_call_timeout_seconds == 45

@@ -514,6 +514,7 @@ def test_config_show_redacts_api_key(
     assert "model: gemini-3.8-flash" in result.stdout
     assert "thinking_level: auto" in result.stdout
     assert "theme: dark" in result.stdout
+    assert "stats_enabled: true" in result.stdout
 
 
 def test_config_show_reports_missing_key(
@@ -594,6 +595,19 @@ def test_config_set_writes_thinking_level(
     assert result.exit_code == 0
     document = tomllib.loads((tmp_path / ".gemini-cli.toml").read_text())
     assert document["thinking_level"] == "high"
+
+
+def test_config_set_writes_stats_toggle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["config", "set", "stats_enabled", "false"])
+
+    assert result.exit_code == 0
+    document = tomllib.loads((tmp_path / ".gemini-cli.toml").read_text())
+    assert document["stats_enabled"] is False
 
 
 def test_config_set_writes_global_file(

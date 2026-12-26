@@ -184,7 +184,8 @@ The `cli` package is an adapter between users and the application core:
   an active model stream or waits for the current tool batch;
 - `slash_commands.py` is the single registry for interactive slash commands:
   it declares canonical names, aliases, descriptions, argument metadata, and
-  interface availability (only `/theme` requires the full-screen UI), then
+  interface availability (only `/theme` requires the full-screen UI; `/stats`
+  is available in both), then
   parses case-insensitive input and resolves exact names, aliases, or unique
   prefixes. Resolution and help are filtered by interface capability, so
   commands unavailable in the line interface are not advertised or suggested.
@@ -198,13 +199,13 @@ The `cli` package is an adapter between users and the application core:
   shared by interactive and one-shot output;
 - `session_controller.py` executes the meaningful session commands once for
   both interfaces: it owns the active runtime and session, rebuilds runtimes,
-  updates session fields, persists model/role/thinking changes in `.env`,
-  reports notices, and requests a selection through an injected chooser when a
-  command has no argument. It performs no terminal I/O and never imports
-  Textual;
+  updates session fields, persists model/role/thinking/statistics-display
+  changes in `.env`, reports notices, and requests a selection through an
+  injected chooser when a command has no argument. It performs no terminal I/O
+  and never imports Textual;
 - `session_options.py` holds the menu entries, descriptions, provider labels,
-  discovery summaries, authentication descriptions, and plain-text context
-  formatting shared by both interfaces;
+  discovery summaries, authentication descriptions, plain-text context
+  formatting, and the updated statistics line shared by both interfaces;
 - `commands/chat.py` starts an interactive conversation with optional
   `--model`, `--role`, and `--thinking` overrides;
 - `commands/run.py` performs a single non-interactive request with the same
@@ -218,9 +219,11 @@ The `cli` package is an adapter between users and the application core:
   and context usage), a scrollable conversation whose first item is the
   `GEMINI CLI` wordmark, and a prompt. The wordmark scrolls with the
   transcript and is restored after `/clear`; the status bar starts beneath it
-  and sticks to the top of the conversation while scrolling. `F1` opens
-  command and shortcut help, `F2` toggles focus mode, `F3` or `/context` opens
-  the workspace overlay, and `Esc` stops the active turn outside modals;
+  and sticks to the top of the conversation while scrolling. `/stats` toggles
+  this statistics bar and persists the choice as `GEMINI_STATS_ENABLED`, so a
+  disabled bar stays hidden on later launches. `F1` opens command and shortcut
+  help, `F2` toggles focus mode, `F3` or `/context` opens the workspace
+  overlay, and `Esc` stops the active turn outside modals;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
@@ -254,8 +257,10 @@ The `cli` package is an adapter between users and the application core:
   compatibility;
 - `tui/repl.py` is the plain line interface for `--no-tui`, pipes, and CI.
   It invokes the same session controller as the TUI, renders selections as
-  numbered text prompts on an interactive terminal, and requires explicit
-  arguments when input is not interactive;
+  numbered text prompts on an interactive terminal, requires explicit
+  arguments when input is not interactive, prints the statistics line on
+  startup when enabled, and repeats the updated statistics line whenever
+  `/stats` is invoked;
 - `tui/themes.py` keeps the dark and light palettes separate from behavior and
   derives the Textual themes used by Markdown blocks. The app CSS uses Textual
   theme variables (`$background`, `$surface`, `$primary`, `$text`) so modal
@@ -268,13 +273,16 @@ and authentication selection. The wordmark lives inside the scrolling
 transcript rather than staying pinned to the screen. The status bar is an
 overlay that follows its flow spacer below the wordmark and clamps to the top
 of the conversation once that spacer scrolls past the viewport, giving a
-sticky header with a rounded frame and padded spacing. Context usage, active
-role, thinking level, and theme are shown on demand in the workspace overlay, and
-modal overlays inherit the active compact layout and return focus to the prompt
-when closed. The line interface uses the same controller and
-operation set: on an interactive terminal the same commands open numbered text
-choices, `/context` prints a plain-text snapshot, and `/auth` describes the
-available methods. Line mode streams only the assistant's answer text;
+sticky header with a rounded frame and padded spacing. `/stats` toggles the
+statistics bar and persists `GEMINI_STATS_ENABLED`; the same preference hides
+the line-mode startup line. Context usage, active role, thinking level, and
+theme are shown on demand in the workspace overlay, and modal overlays inherit
+the active compact layout and return focus to the prompt when closed. The line
+interface uses the same controller and operation set: on an interactive
+terminal the same commands open numbered text choices, `/context` prints a
+plain-text snapshot, `/auth` describes the available methods, and `/stats`
+reprints the startup statistics line with the latest session totals. Line mode
+streams only the assistant's answer text;
 thinking and tool-call activity remain TUI-only presentation. In a non-TTY pipe
 or CI run it never prompts for a missing argument, requires no interactive
 approval callback (sensitive tools fail closed), and keeps errors and
@@ -629,7 +637,7 @@ The `config` package owns typed configuration and instruction discovery:
   blocked in project configuration because it selects a trust boundary;
 - `env_file.py` updates one dotenv key atomically, preserving comments and
   unrelated entries; the TUI uses it for `GEMINI_MODEL`, `GEMINI_ROLE`,
-  `GEMINI_THINKING_LEVEL`, and `GEMINI_THEME`;
+  `GEMINI_THINKING_LEVEL`, `GEMINI_THEME`, and `GEMINI_STATS_ENABLED`;
 - `project_context.py` discovers and reads project instructions such as
   `GEMINI.md` and `AGENTS.md`.
 

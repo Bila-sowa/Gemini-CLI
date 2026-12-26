@@ -260,6 +260,32 @@ async def test_context_refreshes_before_returning_status() -> None:
     assert runtime.agent.refreshes == 1
 
 
+def test_toggle_stats_updates_runtime_and_persists_each_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = FakeRuntime()
+    controller = SessionController(runtime)  # type: ignore[arg-type]
+    saved: list[tuple[str, str]] = []
+    monkeypatch.delenv("GEMINI_STATS_ENABLED", raising=False)
+    monkeypatch.setattr(
+        "gemini_cli.cli.session_controller.set_env_value",
+        lambda _path, key, value: saved.append((key, value)),
+    )
+
+    disabled = controller.toggle_stats()
+    assert disabled.stats_enabled is False
+    assert runtime.settings.stats_enabled is False
+    assert disabled.messages[0] == "Stats: off"
+    assert any("Saved GEMINI_STATS_ENABLED" in item for item in disabled.messages)
+    assert saved == [("GEMINI_STATS_ENABLED", "false")]
+
+    enabled = controller.toggle_stats()
+    assert enabled.stats_enabled is True
+    assert runtime.settings.stats_enabled is True
+    assert enabled.messages[0] == "Stats: on"
+    assert saved[-1] == ("GEMINI_STATS_ENABLED", "true")
+
+
 async def test_persist_env_choice_reports_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
