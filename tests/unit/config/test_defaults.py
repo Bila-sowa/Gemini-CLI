@@ -71,6 +71,11 @@ def test_retry_attempts_is_bounded() -> None:
     assert 0 <= DEFAULT_RETRY_ATTEMPTS <= 10
 
 
+def test_shell_timeout_allows_long_running_tests() -> None:
+    """The default shell timeout gives coding and test commands five minutes."""
+    assert DEFAULT_SHELL_TIMEOUT_SECONDS == 300
+
+
 def test_allowed_extensions_are_normalized() -> None:
     """Extensions must be unique, lowercase, and dot-prefixed."""
     assert isinstance(DEFAULT_ALLOWED_EXTENSIONS, tuple)

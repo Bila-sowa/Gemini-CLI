@@ -95,6 +95,7 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-pro")
     monkeypatch.setenv("GEMINI_REQUEST_TIMEOUT_MS", "1234")
     monkeypatch.setenv("GEMINI_RETRY_ATTEMPTS", "0")
+    monkeypatch.setenv("GEMINI_SHELL_TIMEOUT_SECONDS", "45")
     monkeypatch.setenv("GEMINI_ROLE", "  CODE  ")
     monkeypatch.setenv("GEMINI_THINKING_LEVEL", "  HIGH  ")
     monkeypatch.setenv("GEMINI_THEME", "  LIGHT  ")
@@ -112,6 +113,7 @@ def test_environment_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.model == "gemini-2.5-pro"
     assert settings.request_timeout_ms == 1234
     assert settings.retry_attempts == 0
+    assert settings.shell_timeout_seconds == 45
     assert settings.role == "code"
     assert settings.thinking_level == "high"
     assert settings.theme == "light"

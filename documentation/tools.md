@@ -70,8 +70,8 @@ The tool validates:
 - `working_directory` must resolve inside `Settings.allowed_roots` and be an
   existing directory; an empty `allowed_roots` rejects any explicit directory.
 - `command` must not be blank and `timeout_seconds` must be positive.
-- The configured `shell_timeout_seconds` and `shell_max_output_bytes` are used
-  when the model does not override the timeout.
+- The configured `shell_timeout_seconds` (300 seconds by default) and
+  `shell_max_output_bytes` are used when the model does not override the timeout.
 
 A real `ExecutionResult` is mapped to `ToolResult`: non-zero exit codes and
 timeouts become failed results, and `exit_code`, `timed_out`,

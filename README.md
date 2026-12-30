@@ -203,6 +203,9 @@ gemini-cli-py providers list
 gemini-cli-py providers detect --verify
 ```
 
+Shell commands have a 300-second default timeout for coding and test workloads.
+Set `GEMINI_SHELL_TIMEOUT_SECONDS` to override it.
+
 Configure and probe an MCP server:
 
 ```bash

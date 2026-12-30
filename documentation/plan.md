@@ -493,7 +493,7 @@ DEFAULT_ALLOWED_EXTENSIONS: tuple[str, ...] = (
 DEFAULT_MAX_FILE_SIZE_BYTES: int = 1_048_576  # 1 MB
 
 # Shell execution
-DEFAULT_SHELL_TIMEOUT_SECONDS: int = 30
+DEFAULT_SHELL_TIMEOUT_SECONDS: int = 300
 DEFAULT_SHELL_MAX_OUTPUT_BYTES: int = 524_288  # 512 KB
 
 # Project context
@@ -1793,7 +1793,7 @@ message when the stream fails.
 | Incomplete response recovery | 2 per turn   | Retry empty or continue truncated.    |
 | Max output tokens            | 8192         | Passed to SDK.                        |
 | Max total tokens per session | Configurable | Tracked via `session.total_*_tokens`. |
-| Tool execution timeout       | 30s          | Handled by sandbox/tool.              |
+| Tool execution timeout       | 300s         | Handled by sandbox/tool.              |
 
 ### 9.6 Tests
 
