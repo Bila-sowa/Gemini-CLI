@@ -63,7 +63,8 @@ class EditFileTool(BaseTool):
             "Replace exactly one occurrence of target_content with "
             "replacement_content inside a file. The occurrence must fall within "
             "start_line..end_line, and target_content must be unique in the file. "
-            "Use read_file to confirm the exact text and line numbers first."
+            "Prefer this over write_file for targeted changes to an existing "
+            "file. Use read_file to confirm the exact text and line numbers first."
         )
 
     @property

@@ -226,7 +226,10 @@ The `cli` package is an adapter between users and the application core:
   `F3` or `/context` opens the workspace overlay, and `Esc` stops the active
   turn outside modals;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
-  tool calls, web fetches, statuses, and bounded output previews;
+  tool calls, web fetches, statuses, and bounded output previews. File writes
+  start with a neutral `write` summary and switch to `create` or `overwrite`
+  from the result metadata, so an existing-file replacement is never presented
+  as file creation;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
   parser, sanitizes control sequences, adds inline `<u>`, and keeps links
   non-clickable;
@@ -562,7 +565,9 @@ validated calls.
 
 Built-in tools are grouped by capability:
 
-- `filesystem/` reads, writes, edits, and searches files;
+- `filesystem/` reads, writes, edits, and searches files. Tool declarations and
+  the shared prompt direct models to `edit_file` for targeted changes and
+  reserve `write_file` for new files or intentional full-file replacement;
 - `shell/` executes commands through an approved sandbox backend;
 - `web/` fetches resources and performs grounded Google Search;
 - `code/` provides source-oriented search operations.

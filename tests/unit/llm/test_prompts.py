@@ -153,6 +153,16 @@ def test_no_tool_section_without_tools() -> None:
         assert "Tool use:" not in prompt
 
 
+def test_filesystem_tools_prefer_targeted_edits() -> None:
+    prompt = build_system_prompt(
+        "code",
+        tool_names=["read_file", "edit_file", "write_file"],
+    )
+
+    assert "Use `edit_file` for targeted changes" in prompt
+    assert "`write_file` only to create a new file" in prompt
+
+
 def test_prompt_sections_are_ordered_and_trimmed() -> None:
     prompt = build_system_prompt(
         "basic",

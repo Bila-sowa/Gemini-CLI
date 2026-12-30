@@ -41,9 +41,11 @@ class WriteFileTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Create or overwrite a UTF-8 text file inside an allowed directory. "
-            "Set create_directories to create missing parent directories. The "
-            "write is atomic, so a failure never leaves a partial file."
+            "Create a UTF-8 text file or intentionally replace its entire "
+            "contents inside an allowed directory. Prefer edit_file for "
+            "targeted changes to an existing file. Set create_directories to "
+            "create missing parent directories. The write is atomic, so a "
+            "failure never leaves a partial file."
         )
 
     @property

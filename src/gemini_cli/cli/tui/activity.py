@@ -87,11 +87,17 @@ def _arguments_text(name: str, arguments: Mapping[str, Any]) -> str:
     return _truncate(rendered, 300)
 
 
-def _tool_summary(name: str, arguments: Mapping[str, Any]) -> str:
+def _tool_summary(
+    name: str,
+    arguments: Mapping[str, Any],
+    *,
+    created: bool | None = None,
+) -> str:
     if name == "fetch_url":
         summary = f"search: {arguments.get('url', '')}"
     elif name == "write_file":
-        summary = f"create {arguments.get('path', '')}"
+        verb = "write" if created is None else ("create" if created else "overwrite")
+        summary = f"{verb} {arguments.get('path', '')}"
     elif name == "edit_file":
         summary = f"edit {arguments.get('path', '')}"
     elif name == "read_file":
@@ -204,10 +210,18 @@ class ActivityLine(Collapsible):
         self._refresh_title()
         self._refresh_details()
 
-    def finish_tool(self, result: ToolResult | None, status: str) -> None:
+    def finish_tool(
+        self,
+        result: ToolResult | None,
+        status: str,
+        *,
+        summary: str | None = None,
+    ) -> None:
         """Attach a tool result and final status."""
         self._status = status
         self._duration = self._elapsed()
+        if summary is not None:
+            self._summary = summary
         if result is None:
             result = ToolResult(success=True, output="")
         if result.success:
@@ -321,6 +335,7 @@ class AgentMessageView(Vertical):
         self._segments: list[MarkdownMessageView] = []
         self._lines: list[ActivityLine] = []
         self._tools: dict[str, ActivityLine] = {}
+        self._tool_requests: dict[str, ToolCallRequest] = {}
         self._current_text: MarkdownMessageView | None = None
         self._current_thought: ActivityLine | None = None
         self._last_call_id: str | None = None
@@ -393,6 +408,8 @@ class AgentMessageView(Vertical):
         await self._body.mount(line)
         self._lines.append(line)
         self._tools[call_id] = line
+        if call is not None:
+            self._tool_requests[call_id] = call
         self._last_call_id = call_id
 
     def finish_tool(
@@ -411,7 +428,17 @@ class AgentMessageView(Vertical):
         if result is None:
             result = ToolResult(success=True, output="")
         status = str(meta.get("status") or ("success" if result.success else "error"))
-        line.finish_tool(result, status)
+        summary = None
+        request = self._tool_requests.get(call_id)
+        created = result.metadata.get("created")
+        if (
+            request is not None
+            and request.name == "write_file"
+            and result.success
+            and isinstance(created, bool)
+        ):
+            summary = _tool_summary(request.name, request.arguments, created=created)
+        line.finish_tool(result, status, summary=summary)
 
     async def add_error(self, message: str) -> None:
         """Add an error line and keep the transcript text compatible."""

@@ -158,12 +158,50 @@ async def test_tool_summaries_are_human_readable() -> None:
 
         lines = list(view.query(ActivityLine))
         assert [line.summary for line in lines] == [
-            "create wheater.md",
+            "write wheater.md",
             "run: ls -la",
         ]
         assert [line.title for line in lines] == [
-            "📝 create wheater.md ⏳",
+            "📝 write wheater.md ⏳",
             "💻 run: ls -la ⏳",
+        ]
+
+
+async def test_write_summary_reflects_the_completed_operation() -> None:
+    view = AgentMessageView("✦: ", DEFAULT_THEME.assistant_color, theme=DEFAULT_THEME)
+    app = ActivityApp(view)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        for call_id, path in (("new", "new.md"), ("existing", "existing.md")):
+            await view.start_tool(
+                ToolCallRequest(
+                    id=call_id,
+                    name="write_file",
+                    arguments={"path": path},
+                ),
+                {"tool": "write_file", "call_id": call_id},
+            )
+        view.finish_tool(
+            ToolResult(
+                success=True,
+                output="Created new.md",
+                metadata={"created": True},
+            ),
+            {"tool": "write_file", "call_id": "new", "status": "success"},
+        )
+        view.finish_tool(
+            ToolResult(
+                success=True,
+                output="Overwrote existing.md",
+                metadata={"created": False},
+            ),
+            {"tool": "write_file", "call_id": "existing", "status": "success"},
+        )
+        await pilot.pause()
+
+        assert [line.summary for line in view.query(ActivityLine)] == [
+            "create new.md",
+            "overwrite existing.md",
         ]
 
 
