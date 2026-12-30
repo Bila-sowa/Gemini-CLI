@@ -134,6 +134,71 @@ async def test_text_only_turn(tmp_path: Path) -> None:
     assert status.trimmed is False
 
 
+async def test_truncated_response_is_continued(tmp_path: Path) -> None:
+    harness = build_harness(
+        tmp_path,
+        [
+            text_response("partial", finish_reason="length"),
+            text_response(" and complete", finish_reason="stop"),
+        ],
+    )
+
+    events = await collect(harness)
+
+    assert event_types(events) == [
+        AgentEventType.TEXT_CHUNK,
+        AgentEventType.TEXT_CHUNK,
+        AgentEventType.DONE,
+    ]
+    assert len(harness.client.calls) == 2
+    continuation = harness.session.messages[2]
+    assert continuation.role == "user"
+    assert "cut off" in continuation.content
+    assert harness.client.calls[1]["messages"][-1] == continuation
+    assert harness.session.messages[-1].content == " and complete"
+    assert harness.session.iteration_count == 2
+    assert harness.session.total_output_tokens == 10
+
+
+async def test_empty_response_is_retried_without_polluting_history(
+    tmp_path: Path,
+) -> None:
+    harness = build_harness(
+        tmp_path,
+        [
+            text_response("", finish_reason="stop"),
+            text_response("Recovered", finish_reason="stop"),
+        ],
+    )
+
+    events = await collect(harness)
+
+    assert event_types(events) == [AgentEventType.TEXT_CHUNK, AgentEventType.DONE]
+    assert events[0].data == "Recovered"
+    assert len(harness.client.calls) == 2
+    assert [message.role for message in harness.session.messages] == [
+        "user",
+        "assistant",
+    ]
+    assert harness.session.messages[-1].content == "Recovered"
+    assert harness.session.iteration_count == 2
+
+
+async def test_repeated_empty_responses_fail_explicitly(tmp_path: Path) -> None:
+    harness = build_harness(
+        tmp_path,
+        [text_response("", finish_reason="stop") for _ in range(3)],
+    )
+
+    events = await collect(harness)
+
+    assert event_types(events) == [AgentEventType.ERROR, AgentEventType.DONE]
+    assert "empty response" in events[0].data
+    assert len(harness.client.calls) == 3
+    assert [message.role for message in harness.session.messages] == ["user"]
+    assert harness.session.iteration_count == 3
+
+
 async def test_request_shape(tmp_path: Path) -> None:
     tool = FakeTool()
     harness = build_harness(tmp_path, [text_response("hi")], tools=[tool])

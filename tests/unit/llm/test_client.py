@@ -490,6 +490,26 @@ async def test_generate_stream_yields_text_then_done(
     assert events[3].data == "gemini-3.8-flash"
 
 
+async def test_generate_stream_preserves_finish_reason(
+    client: GeminiClient,
+    fake_sdk: FakeSdkClient,
+) -> None:
+    fake_sdk.models.chunks = [
+        make_text_chunk(
+            "truncated",
+            finish_reason=types.FinishReason.MAX_TOKENS,
+        )
+    ]
+
+    events = [
+        event
+        async for event in client.generate_stream([Message(role="user", content="Hi")])
+    ]
+
+    assert events[-1].event_type == "done"
+    assert events[-1].metadata == {"finish_reason": "MAX_TOKENS"}
+
+
 async def test_generate_stream_accepts_custom_model(
     settings: Settings,
     fake_sdk: FakeSdkClient,

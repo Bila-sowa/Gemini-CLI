@@ -418,6 +418,7 @@ class OpenAIClient:
         )
         accumulator = OpenAIToolCallAccumulator()
         usage = UsageInfo()
+        finish_reason = ""
         status: CallStatus = "success"
         started = time.perf_counter()
 
@@ -427,6 +428,10 @@ class OpenAIClient:
                 chunk_usage = getattr(chunk, "usage", None)
                 if chunk_usage is not None:
                     usage = _usage_from(chunk_usage)
+                for choice in getattr(chunk, "choices", None) or []:
+                    reason = getattr(choice, "finish_reason", None)
+                    if isinstance(reason, str) and reason:
+                        finish_reason = reason
                 for event in self._events_from_chunk(chunk, accumulator):
                     yield event
 
@@ -461,7 +466,8 @@ class OpenAIClient:
             )
 
         yield StreamEvent("usage", data=usage)
-        yield StreamEvent("done", data=model_name)
+        metadata = {"finish_reason": finish_reason} if finish_reason else {}
+        yield StreamEvent("done", data=model_name, metadata=metadata)
 
     @staticmethod
     def _events_from_chunk(

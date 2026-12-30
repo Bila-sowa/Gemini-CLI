@@ -39,13 +39,20 @@ def text_response(
     *,
     input_tokens: int = 10,
     output_tokens: int = 5,
+    finish_reason: str | None = None,
 ) -> list[StreamEvent]:
     """Scripted response that contains text only."""
-    return [
-        StreamEvent("text_delta", data=text),
-        StreamEvent("usage", data=usage(input_tokens, output_tokens)),
-        StreamEvent("done", data="fake-model"),
-    ]
+    metadata = {"finish_reason": finish_reason} if finish_reason else {}
+    events: list[StreamEvent] = []
+    if text:
+        events.append(StreamEvent("text_delta", data=text))
+    events.extend(
+        [
+            StreamEvent("usage", data=usage(input_tokens, output_tokens)),
+            StreamEvent("done", data="fake-model", metadata=metadata),
+        ]
+    )
+    return events
 
 
 def thinking_response(

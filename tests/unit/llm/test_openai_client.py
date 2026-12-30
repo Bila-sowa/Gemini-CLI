@@ -265,6 +265,20 @@ async def test_text_stream_emits_usage_and_done(
     assert events[3].data == "gemini-3.8-flash"
 
 
+async def test_stream_done_preserves_finish_reason(
+    client: OpenAIClient,
+    fake_sdk: FakeOpenAIClient,
+) -> None:
+    fake_sdk.completions.chunks = [
+        make_chunk(content="truncated", finish_reason="length")
+    ]
+
+    events = await _collect(client, [Message(role="user", content="hi")])
+
+    assert events[-1].event_type == "done"
+    assert events[-1].metadata == {"finish_reason": "length"}
+
+
 async def test_reasoning_is_surfaced_as_thought_text(
     client: OpenAIClient,
     fake_sdk: FakeOpenAIClient,

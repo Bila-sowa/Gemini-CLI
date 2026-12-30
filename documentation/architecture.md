@@ -385,11 +385,13 @@ The `core` package owns model-independent orchestration and never imports the
 2. Fit the history to the model window, export tool declarations, and stream a
    response.
 3. Emit text and thinking events as they arrive and buffer complete tool calls.
-4. Record the assistant turn and usage, refresh the context-window status,
+4. Record usage, retry an empty response, or continue a response truncated by
+   the output-token limit; recovery is bounded per user turn.
+5. Record the completed assistant turn, refresh the context-window status,
    then check the iteration limit for the current user turn.
-5. For each tool call, check approval, dispatch through the registry, and add
+6. For each tool call, check approval, dispatch through the registry, and add
    exactly one observation — including denied, unknown, and failed calls.
-6. Repeat until the model answers without tool calls or the turn's limit is
+7. Repeat until the model answers without tool calls or the turn's limit is
    reached.
 
 The iteration limit applies to one user turn; starting a new message in the
@@ -500,7 +502,12 @@ that are safe to retry.
 Streaming yields text deltas as they arrive, but tool calls are buffered until
 their arguments are complete so partial JSON never reaches tool dispatch.
 `generate()` retries transient failures and then tries the registry fallback
-once; a stream is never replayed, because that would duplicate emitted text.
+once; the clients never replay a failed stream, because that would duplicate
+emitted text. Both streaming clients preserve the provider's `finish_reason` on
+the terminal event. The agent makes at most two recovery requests for empty
+responses and continues truncated text with an internal continuation message;
+a normal text answer still ends the turn immediately, and exhausted recovery
+produces an explicit error instead of a silent successful completion.
 
 `thinking_level` is a global setting, independent of the assistant role.
 `auto` leaves the provider default untouched; an explicit level is sent as

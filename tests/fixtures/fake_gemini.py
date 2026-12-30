@@ -52,11 +52,17 @@ def make_text_chunk(
     *,
     thought: bool = False,
     usage: types.GenerateContentResponseUsageMetadata | None = None,
+    finish_reason: types.FinishReason | None = None,
 ) -> types.GenerateContentResponse:
     """Build a streamed text chunk."""
     part = types.Part(text=text, thought=True if thought else None)
     return types.GenerateContentResponse(
-        candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))],
+        candidates=[
+            types.Candidate(
+                content=types.Content(role="model", parts=[part]),
+                finish_reason=finish_reason,
+            )
+        ],
         usage_metadata=usage,
     )
 

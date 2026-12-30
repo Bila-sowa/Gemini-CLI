@@ -605,6 +605,7 @@ class GeminiClient:
         config = self._build_config(current, system_instruction, tools)
         accumulator = ToolCallAccumulator()
         usage = UsageInfo()
+        finish_reason = ""
         status: CallStatus = "success"
         started = time.perf_counter()
 
@@ -615,6 +616,9 @@ class GeminiClient:
                 config=config,
             )
             async for chunk in stream:
+                candidates = chunk.candidates or []
+                if candidates and candidates[0].finish_reason is not None:
+                    finish_reason = _enum_value(candidates[0].finish_reason)
                 for event in self._events_from_chunk(chunk, accumulator):
                     if event.event_type == "usage":
                         usage = event.data
@@ -644,7 +648,8 @@ class GeminiClient:
             )
 
         yield StreamEvent("usage", data=usage)
-        yield StreamEvent("done", data=model_name)
+        metadata = {"finish_reason": finish_reason} if finish_reason else {}
+        yield StreamEvent("done", data=model_name, metadata=metadata)
 
     @staticmethod
     def _events_from_chunk(

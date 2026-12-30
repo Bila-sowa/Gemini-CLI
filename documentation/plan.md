@@ -1790,6 +1790,7 @@ message when the stream fails.
 | ---------------------------- | ------------ | ------------------------------------- |
 | Max iterations               | 25           | Stop loop, yield error event.         |
 | Max retries per LLM call     | 3            | Handled by `retry.py`.                |
+| Incomplete response recovery | 2 per turn   | Retry empty or continue truncated.    |
 | Max output tokens            | 8192         | Passed to SDK.                        |
 | Max total tokens per session | Configurable | Tracked via `session.total_*_tokens`. |
 | Tool execution timeout       | 30s          | Handled by sandbox/tool.              |

@@ -60,6 +60,12 @@ from gemini_cli.tools.base import ToolResult
 logger = logging.getLogger(__name__)
 
 MAX_ERROR_CHARS = 2_000
+MAX_INCOMPLETE_RESPONSE_RETRIES = 2
+_TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens"})
+_CONTINUATION_MESSAGE = (
+    "Your previous response was cut off by the output token limit. "
+    "Continue from where it stopped and complete the original request."
+)
 
 _DENIED_MESSAGE = "The user denied this tool call."
 _APPROVAL_UNAVAILABLE_MESSAGE = (
@@ -220,6 +226,7 @@ class Agent:
         # The guard applies to one user turn. The session keeps its cumulative
         # count, history, and accounting across turns.
         turn_iterations = 0
+        incomplete_responses = 0
 
         while True:
             if turn_iterations >= self._settings.max_agent_iterations:
@@ -244,6 +251,7 @@ class Agent:
             text_parts: list[str] = []
             calls: list[ToolCallRequest] = []
             usage = UsageInfo()
+            finish_reason = ""
             failed = False
             assistant_recorded = False
 
@@ -258,6 +266,9 @@ class Agent:
                             usage = stream_event.data
                         continue
                     if stream_event.event_type == "done":
+                        finish_reason = str(
+                            stream_event.metadata.get("finish_reason", "")
+                        ).lower()
                         continue
 
                     mapped = from_stream_event(stream_event)
@@ -281,11 +292,39 @@ class Agent:
                     yield done_event()
                     return
 
-                session.add_assistant_message("".join(text_parts), tuple(calls))
-                assistant_recorded = True
+                text = "".join(text_parts)
+                truncated = finish_reason in _TRUNCATED_FINISH_REASONS
+                incomplete = not calls and (truncated or not text.strip())
                 session.update_usage(usage)
                 session.record_iteration()
                 turn_iterations += 1
+
+                if incomplete:
+                    if incomplete_responses < MAX_INCOMPLETE_RESPONSE_RETRIES:
+                        incomplete_responses += 1
+                        if text:
+                            session.add_assistant_message(text)
+                            session.add_user_message(_CONTINUATION_MESSAGE)
+                        continue
+
+                    if text:
+                        session.add_assistant_message(text)
+                    if truncated:
+                        yield error_event(
+                            "Model response remained truncated after automatic "
+                            "continuation. Increase GEMINI_MAX_OUTPUT_TOKENS or "
+                            "try again."
+                        )
+                    else:
+                        yield error_event(
+                            "Model repeatedly returned an empty response. "
+                            "Please try again."
+                        )
+                    yield done_event()
+                    return
+
+                session.add_assistant_message(text, tuple(calls))
+                assistant_recorded = True
 
                 if not calls:
                     # Include the completed answer in the status shown after the
