@@ -303,7 +303,11 @@ or CI run it never prompts for a missing argument, requires no interactive
 approval callback (sensitive tools fail closed), and keeps errors and
 diagnostics off `stdout`, so the assistant response stays script-friendly.
 `/theme` is the only command that requires the full-screen UI and is not part
-of the line interface.
+of the line interface. The TUI suppresses routine success notices for settings,
+statistics, model discovery, and `/clear`; visible state remains available in
+the status bar and workspace. Errors, compatibility warnings, persistence
+failures, authentication instructions, and explicitly requested help remain in
+the transcript, while line-mode command output is unchanged.
 
 Model, role, and thinking changes rebuild the runtime and are written
 atomically to the project `.env` file, so the next session starts with the same

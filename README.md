@@ -175,7 +175,9 @@ demand. In the full-screen TUI, `F1` opens the command and shortcut help and
 theme, and shortcuts. Tool activity uses tighter vertical spacing, and speaker
 prefixes add no extra horizontal padding before message text. Long sessions
 keep only recent messages mounted and restore older batches when you scroll to
-the top, preserving the full transcript while keeping input responsive.
+the top, preserving the full transcript while keeping input responsive. Routine
+setting changes update the status bar or workspace without adding success
+notices to the transcript; errors and actionable warnings remain visible.
 The prompt grows from one to several lines as needed; `Enter` sends the
 message and `Ctrl+J` inserts a newline (as does `Shift+Enter` on terminals
 that report it separately). Typing `/` opens command suggestions above the

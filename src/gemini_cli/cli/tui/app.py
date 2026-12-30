@@ -93,6 +93,31 @@ STOPPING_TOOLS_PROMPT_PLACEHOLDER = "Stopping after the current tool finishes…
 _MOUNTED_MESSAGE_LIMIT = 40
 _HISTORY_RESTORE_BATCH = 10
 _TAIL_THRESHOLD_ROWS = 2
+_ROUTINE_COMMAND_MESSAGES = frozenset(
+    {
+        "Conversation cleared.",
+        "Model unchanged.",
+        "Role unchanged.",
+        "Thinking level unchanged.",
+    }
+)
+_ROUTINE_COMMAND_PREFIXES = (
+    "Model:",
+    "Role:",
+    "Thinking:",
+    "Stats:",
+    "Theme:",
+    "Saved GEMINI_",
+)
+
+
+def _is_routine_command_message(message: str) -> bool:
+    """Return whether a command notice duplicates visible successful state."""
+    return (
+        message in _ROUTINE_COMMAND_MESSAGES
+        or message.startswith(_ROUTINE_COMMAND_PREFIXES)
+        or "supported model(s)" in message
+    )
 
 
 class _TuiChoiceProvider(ChoiceProvider):
@@ -640,6 +665,12 @@ class GeminiApp(App[None]):
         self._prepare_modal(screen)
         return await self.push_screen_wait(screen)
 
+    def _write_command_notices(self, messages: Iterable[str]) -> None:
+        """Keep actionable notices without logging routine success chatter."""
+        for message in messages:
+            if not _is_routine_command_message(message):
+                self._write_info(message)
+
     async def _handle_slash(self, message: str) -> None:
         command = parse_slash_command(message)
         if command is None:
@@ -677,8 +708,7 @@ class GeminiApp(App[None]):
             await conversation.mount(logo)
             await conversation.mount(Static(id="status-spacer"))
             self._queue_sticky_status_update()
-        for notice in result.messages:
-            self._write_info(notice)
+        self._write_command_notices(result.messages)
         if result.stats_enabled is not None:
             self.screen.set_class(not result.stats_enabled, "hide-stats")
             self._refresh_status()
@@ -805,9 +835,11 @@ class GeminiApp(App[None]):
         self._theme = get_theme(name)
         self._apply_theme()
         await self._refresh_messages()
-        for notice in persist_env_choice("GEMINI_THEME", self._theme.name):
-            self._write_info(notice)
-        self._write_info(f"Theme: {self._theme.name}")
+        notices = (
+            *persist_env_choice("GEMINI_THEME", self._theme.name),
+            f"Theme: {self._theme.name}",
+        )
+        self._write_command_notices(notices)
 
     def _apply_theme(self) -> None:
         self.theme = f"gemini-{self._theme.name}"

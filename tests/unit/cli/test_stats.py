@@ -124,7 +124,7 @@ async def test_tui_stats_toggles_bar_and_persists_choice(
         assert "hide-stats" in app.screen.classes
         assert status.display is False
         assert spacer.display is False
-        assert "Stats: off" in app.transcript
+        assert "Stats: off" not in app.transcript
         assert (tmp_path / ".env").read_text(encoding="utf-8").strip() == (
             "GEMINI_STATS_ENABLED=false"
         )
@@ -141,7 +141,7 @@ async def test_tui_stats_toggles_bar_and_persists_choice(
         assert "hide-stats" not in app.screen.classes
         assert status.display is True
         assert spacer.display is True
-        assert "Stats: on" in app.transcript
+        assert "Stats: on" not in app.transcript
         assert (tmp_path / ".env").read_text(encoding="utf-8").strip() == (
             "GEMINI_STATS_ENABLED=true"
         )

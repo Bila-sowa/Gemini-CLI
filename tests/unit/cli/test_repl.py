@@ -1235,7 +1235,7 @@ async def test_tui_model_menu_persists_choice(
         await pilot.pause()
 
     assert saved == [(tmp_path / ".env", "GEMINI_MODEL", "gemini-4-argon")]
-    assert any("Saved GEMINI_MODEL" in line for line in app.transcript)
+    assert not any("Saved GEMINI_MODEL" in line for line in app.transcript)
 
 
 async def test_tui_role_menu_persists_choice(
@@ -1266,7 +1266,7 @@ async def test_tui_role_menu_persists_choice(
         await pilot.pause()
 
     assert saved == [(tmp_path / ".env", "GEMINI_ROLE", "code")]
-    assert any("Saved GEMINI_ROLE" in line for line in app.transcript)
+    assert not any("Saved GEMINI_ROLE" in line for line in app.transcript)
 
 
 async def test_tui_model_argument_rebuilds_and_persists(
@@ -1290,7 +1290,7 @@ async def test_tui_model_argument_rebuilds_and_persists(
         await pilot.pause()
 
     assert calls == [("gemini-4-argon", None, None)]
-    assert any("Model: gemini-4-argon" in line for line in app.transcript)
+    assert not any("Model: gemini-4-argon" in line for line in app.transcript)
     assert "GEMINI_MODEL=gemini-4-argon" in (tmp_path / ".env").read_text()
 
 
@@ -1338,7 +1338,7 @@ async def test_tui_role_argument_rebuilds_and_persists(
         await pilot.pause()
 
     assert calls == [(None, "code", None)]
-    assert any("Role: code" in line for line in app.transcript)
+    assert not any("Role: code" in line for line in app.transcript)
     assert "GEMINI_ROLE=code" in (tmp_path / ".env").read_text()
 
 
@@ -1413,7 +1413,7 @@ async def test_tui_thinking_menu_rebuilds_and_persists(
         await pilot.pause()
 
     assert calls == [(None, None, "minimal")]
-    assert any("Thinking: minimal" in line for line in app.transcript)
+    assert not any("Thinking: minimal" in line for line in app.transcript)
     assert "GEMINI_THINKING_LEVEL=minimal" in (tmp_path / ".env").read_text()
 
 
@@ -1438,7 +1438,7 @@ async def test_tui_thinking_argument_rebuilds_and_persists(
         await pilot.pause()
 
     assert calls == [(None, None, "high")]
-    assert any("Thinking: high" in line for line in app.transcript)
+    assert not any("Thinking: high" in line for line in app.transcript)
     assert "GEMINI_THINKING_LEVEL=high" in (tmp_path / ".env").read_text()
 
 
@@ -1535,7 +1535,7 @@ async def test_tui_clear_resets_conversation() -> None:
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-    assert any("Conversation cleared" in line for line in app.transcript)
+    assert not any("Conversation cleared" in line for line in app.transcript)
 
 
 async def test_tui_auth_menu_points_to_login() -> None:
@@ -1640,7 +1640,7 @@ async def test_tui_theme_menu_selects_light_and_persists(
         await pilot.pause()
 
     assert app._theme.name == "light"
-    assert any("Theme: light" in line for line in app.transcript)
+    assert not any("Theme: light" in line for line in app.transcript)
     assert "GEMINI_THEME=light" in (tmp_path / ".env").read_text()
 
 
@@ -1674,7 +1674,7 @@ async def test_tui_theme_argument_sets_theme_and_persists(
         await pilot.pause()
 
     assert app._theme.name == "light"
-    assert any("Theme: light" in line for line in app.transcript)
+    assert not any("Theme: light" in line for line in app.transcript)
     assert "GEMINI_THEME=light" in (tmp_path / ".env").read_text()
 
 

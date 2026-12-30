@@ -315,8 +315,7 @@ async def test_clear_remounts_logo_and_status_spacer_at_top() -> None:
         assert children[0] is logos[0]
         assert children[1].id == "status-spacer"
         assert logos[0].display is True
-        assert len(app._message_views) == 1
-        assert app._message_views[0].plain == "Conversation cleared."
+        assert not app._message_views
         assert not app._detached_messages
         status = app.query_one(StatusBar)
         spacer = app.query_one("#status-spacer")
