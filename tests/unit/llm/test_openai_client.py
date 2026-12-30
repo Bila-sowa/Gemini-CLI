@@ -312,6 +312,50 @@ async def test_reasoning_content_is_also_supported(
     assert events[0].data == "reasoning"
 
 
+async def test_structured_reasoning_details_are_surfaced(
+    client: OpenAIClient,
+    fake_sdk: FakeOpenAIClient,
+) -> None:
+    delta = SimpleNamespace(
+        content=None,
+        model_extra={
+            "reasoning_details": [
+                {"type": "reasoning.text", "text": "considering "},
+                {"type": "reasoning.encrypted", "data": "hidden"},
+                {"type": "reasoning.summary", "summary": "the options"},
+            ]
+        },
+    )
+    fake_sdk.completions.chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None)
+    ]
+
+    events = await _collect(client, [Message(role="user", content="go")])
+
+    assert events[0].event_type == "text_delta"
+    assert events[0].data == "considering the options"
+    assert events[0].metadata == {"thought": True}
+    assert "hidden" not in str(events[0].data)
+
+
+async def test_raw_reasoning_takes_precedence_over_structured_details(
+    client: OpenAIClient,
+    fake_sdk: FakeOpenAIClient,
+) -> None:
+    delta = SimpleNamespace(
+        content=None,
+        reasoning="raw",
+        reasoning_details=[{"type": "reasoning.text", "text": "duplicate"}],
+    )
+    fake_sdk.completions.chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None)
+    ]
+
+    events = await _collect(client, [Message(role="user", content="go")])
+
+    assert events[0].data == "raw"
+
+
 async def test_reasoning_maps_to_thinking_agent_events(
     client: OpenAIClient,
     fake_sdk: FakeOpenAIClient,

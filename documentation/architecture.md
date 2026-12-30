@@ -229,7 +229,8 @@ The `cli` package is an adapter between users and the application core:
   tool calls, web fetches, statuses, and bounded output previews. File writes
   start with a neutral `write` summary and switch to `create` or `overwrite`
   from the result metadata, so an existing-file replacement is never presented
-  as file creation;
+  as file creation. Thought details grow to their content height and use the
+  conversation's outer scroll instead of a clipped inner viewport;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
   parser, sanitizes control sequences, adds inline `<u>`, and keeps links
   non-clickable;
@@ -439,7 +440,9 @@ The `llm` package isolates all provider-specific behavior:
 - `openai_client.py` wraps the official `openai` SDK for OpenAI-compatible
   providers such as OpenRouter. It maps Chat Completions messages, function
   tools, streamed deltas, reasoning text, and usage onto the same domain types,
-  so the agent loop, session, and UI are unaware of the wire protocol;
+  so the agent loop, session, and UI are unaware of the wire protocol. Both raw
+  `reasoning`/`reasoning_content` strings and structured OpenRouter
+  `reasoning_details` are accepted; encrypted reasoning is never displayed;
 - `models.py` defines supported Gemini and Gemma models and controlled fallback
   behavior, such as switching from a Pro model to Flash when policy allows it.
   Each entry declares the thinking levels it supports; Gemini 3/4 families

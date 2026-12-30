@@ -178,24 +178,44 @@ def _usage_from(usage: object | None) -> UsageInfo:
     )
 
 
+def _reasoning_details_text(details: object) -> str | None:
+    """Extract visible text from OpenRouter structured reasoning details."""
+    if not isinstance(details, Sequence) or isinstance(details, (str, bytes)):
+        return None
+    parts: list[str] = []
+    for detail in details:
+        kind = _field(detail, "type")
+        value = _field(detail, "text")
+        if kind == "reasoning.summary" and not value:
+            value = _field(detail, "summary")
+        if isinstance(value, str) and value:
+            parts.append(value)
+    return "".join(parts) or None
+
+
 def _delta_reasoning(delta: object) -> str | None:
     """Read provider-specific reasoning text from a streamed delta.
 
-    OpenRouter reports ``reasoning``; some compatible gateways use
-    ``reasoning_content``. Unknown fields may live in ``model_extra`` when the
-    SDK model does not declare them.
+    OpenRouter reports either a raw ``reasoning`` string or structured
+    ``reasoning_details``; some compatible gateways use ``reasoning_content``.
+    Unknown fields may live in ``model_extra`` when the SDK model does not
+    declare them. Raw text takes precedence to avoid duplicating equivalent
+    fields in the same chunk.
     """
-    for attribute in ("reasoning", "reasoning_content"):
-        value = getattr(delta, attribute, None)
-        if isinstance(value, str) and value:
-            return value
-
+    sources: list[object] = [delta]
     extra = getattr(delta, "model_extra", None)
     if isinstance(extra, Mapping):
+        sources.append(extra)
+
+    for source in sources:
         for attribute in ("reasoning", "reasoning_content"):
-            value = extra.get(attribute)
+            value = _field(source, attribute)
             if isinstance(value, str) and value:
                 return value
+    for source in sources:
+        reasoning = _reasoning_details_text(_field(source, "reasoning_details"))
+        if reasoning:
+            return reasoning
     return None
 
 

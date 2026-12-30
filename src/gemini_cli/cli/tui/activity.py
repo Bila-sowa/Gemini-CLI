@@ -136,9 +136,12 @@ class ActivityLine(Collapsible):
     ActivityLine .activity-details {
         width: 100%;
         height: auto;
+        overflow-y: hidden;
+        padding: 0 0 0 2;
+    }
+    ActivityLine .activity-details.-bounded {
         max-height: 16;
         overflow-y: auto;
-        padding: 0 0 0 2;
     }
     """
 
@@ -162,7 +165,10 @@ class ActivityLine(Collapsible):
         self._error = ""
         self._duration: float | None = None
         self._started_at = time.monotonic()
-        self._details_widget = Static("", classes="activity-details")
+        detail_classes = (
+            "activity-details" if kind == "thought" else "activity-details -bounded"
+        )
+        self._details_widget = Static("", classes=detail_classes)
         super().__init__(
             self._details_widget,
             title=summary,

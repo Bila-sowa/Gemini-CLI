@@ -49,6 +49,27 @@ async def test_thought_line_shows_duration_and_details() -> None:
         assert line.collapsed is False
 
 
+async def test_long_thought_uses_outer_scroll_and_does_not_stop_turn() -> None:
+    view = AgentMessageView("✦: ", DEFAULT_THEME.assistant_color, theme=DEFAULT_THEME)
+    app = ActivityApp(view)
+    thought = "\n".join(f"thought line {index}" for index in range(40))
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        await view.append_thought(thought)
+        await view.append_text("finished")
+        await view.finish()
+        line = next(item for item in view._lines if item.status == "done")
+        line.collapsed = False
+        await pilot.pause()
+
+        details = line._details_widget
+        assert details.styles.max_height is None
+        assert details.styles.overflow_y == "hidden"
+        assert details.region.height >= 40
+        assert "thought line 39" in line.plain
+        assert "finished" in view.plain
+
+
 async def test_tool_line_shows_status_and_output() -> None:
     line = ActivityLine(
         summary="create notes.md",
