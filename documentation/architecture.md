@@ -230,7 +230,9 @@ The `cli` package is an adapter between users and the application core:
   start with a neutral `write` summary and switch to `create` or `overwrite`
   from the result metadata, so an existing-file replacement is never presented
   as file creation. Thought details grow to their content height and use the
-  conversation's outer scroll instead of a clipped inner viewport;
+  conversation's outer scroll instead of a clipped inner viewport. Activity
+  lines have no extra bottom margin, and both speaker prefixes rely on their
+  built-in trailing space without additional horizontal padding;
 - `tui/markdown.py` renders user and assistant messages with the Textual GFM
   parser, sanitizes control sequences, adds inline `<u>`, and keeps links
   non-clickable;

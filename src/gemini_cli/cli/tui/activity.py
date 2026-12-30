@@ -122,7 +122,7 @@ class ActivityLine(Collapsible):
         background: transparent;
         border: none;
         padding: 0;
-        margin: 0 0 1 0;
+        margin: 0;
     }
     ActivityLine CollapsibleTitle {
         background: transparent;
@@ -318,7 +318,7 @@ class AgentMessageView(Vertical):
     AgentMessageView .agent-message-prefix {
         width: auto;
         height: 1;
-        padding-right: 1;
+        padding-right: 0;
     }
     AgentMessageView .agent-body {
         width: 1fr;

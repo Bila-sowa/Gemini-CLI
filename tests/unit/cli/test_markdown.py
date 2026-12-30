@@ -188,6 +188,19 @@ async def test_markdown_spacing_keeps_quotes_centered_and_lists_compact() -> Non
         assert markdown.styles.padding.right == 2
 
 
+async def test_prefix_does_not_add_extra_horizontal_padding() -> None:
+    app = MarkdownApp("hello")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        view = app.query_one(MarkdownMessageView)
+        prefix = view.query_one(".message-prefix", Static)
+        markdown = view.query_one(GeminiMarkdown)
+
+        assert prefix.styles.padding.right == 0
+        assert markdown.region.x == prefix.region.right
+
+
 async def test_streamed_markdown_is_reparsed_until_the_final_render() -> None:
     app = MarkdownApp()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from textual.app import App, ComposeResult
+from textual.widgets import Static
 
 from gemini_cli.cli.tui.activity import ActivityLine, AgentMessageView
 from gemini_cli.cli.tui.markdown import MarkdownMessageView
@@ -36,6 +37,7 @@ async def test_thought_line_shows_duration_and_details() -> None:
         await pilot.pause()
 
         assert line.collapsed is True
+        assert line.styles.margin.bottom == 0
         assert line.title.startswith("🧠 thought • ")
         assert "⏳" in line.title
         assert "first second" in line.plain
@@ -68,6 +70,9 @@ async def test_long_thought_uses_outer_scroll_and_does_not_stop_turn() -> None:
         assert details.region.height >= 40
         assert "thought line 39" in line.plain
         assert "finished" in view.plain
+        prefix = view.query_one(".agent-message-prefix", Static)
+        assert prefix.styles.padding.right == 0
+        assert view._body.region.x == prefix.region.right
 
 
 async def test_tool_line_shows_status_and_output() -> None:

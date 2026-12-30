@@ -202,7 +202,7 @@ class MarkdownMessageView(Vertical):
     MarkdownMessageView .message-prefix {
         width: auto;
         height: 1;
-        padding-right: 1;
+        padding-right: 0;
     }
     MarkdownMessageView .message-markdown {
         width: 1fr;
