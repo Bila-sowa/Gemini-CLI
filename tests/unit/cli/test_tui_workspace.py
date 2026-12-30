@@ -216,11 +216,81 @@ async def test_status_bar_sticks_to_top_while_scrolling() -> None:
         assert status.region.x == conversation.region.x
         assert status.region.width == conversation.region.width
 
+        for _ in range(3):
+            conversation.scroll_to(y=0, animate=False)
+            await pilot.pause()
+            await pilot.pause()
+        assert not app._detached_messages
         conversation.scroll_to(y=0, animate=False)
-        await pilot.pause()
         await pilot.pause()
         assert status.region.y == spacer.region.y
         assert status.region.y >= logo.region.bottom
+
+
+async def test_history_is_bounded_and_restored_at_the_top() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+    app._mounted_message_limit = 4
+    app._history_restore_batch = 2
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        for index in range(6):
+            details = "\n\n".join(f"detail {line}" for line in range(20))
+            app._write_user(f"message {index}\n\n{details}")
+        await pilot.pause()
+        transcript = list(app.transcript)
+        conversation = app.query_one("#conversation")
+
+        assert len(app._message_views) == 4
+        assert len(app._detached_messages) == 3
+        assert len(transcript) == 7
+
+        for expected_detached in (1, 0):
+            conversation.scroll_to(y=0, animate=False)
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+            assert len(app._detached_messages) == expected_detached
+
+        conversation.scroll_to(y=0, animate=False)
+        await pilot.pause()
+        restored_text = [getattr(view, "plain", "") for view in app._message_views]
+        assert len(app._message_views) == 7
+        assert any("Can I help you today?" in text for text in restored_text)
+        assert [
+            text.split("\n", 1)[0] for text in restored_text if text.startswith("User:")
+        ] == [f"User: message {index}" for index in range(6)]
+        assert app.transcript == transcript
+
+
+async def test_scroll_to_end_is_coalesced_and_respects_manual_scrolling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+        calls = 0
+
+        def scroll_end(*, animate: bool = False) -> None:
+            nonlocal calls
+            calls += 1
+
+        monkeypatch.setattr(conversation, "scroll_end", scroll_end)
+        for _ in range(20):
+            app._scroll_to_end()
+        await pilot.pause()
+        assert calls == 1
+
+        app._follow_tail = False
+        app._scroll_to_end()
+        await pilot.pause()
+        assert calls == 1
 
 
 async def test_clear_remounts_logo_and_status_spacer_at_top() -> None:
@@ -245,6 +315,9 @@ async def test_clear_remounts_logo_and_status_spacer_at_top() -> None:
         assert children[0] is logos[0]
         assert children[1].id == "status-spacer"
         assert logos[0].display is True
+        assert len(app._message_views) == 1
+        assert app._message_views[0].plain == "Conversation cleared."
+        assert not app._detached_messages
         status = app.query_one(StatusBar)
         spacer = app.query_one("#status-spacer")
         assert status.region.y == spacer.region.y

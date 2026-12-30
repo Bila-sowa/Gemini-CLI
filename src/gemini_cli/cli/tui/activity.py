@@ -338,6 +338,7 @@ class AgentMessageView(Vertical):
         self._prefix_style = prefix_style
         self._theme = theme
         self._body = Vertical(classes="agent-body")
+        self._items: list[MarkdownMessageView | ActivityLine] = []
         self._segments: list[MarkdownMessageView] = []
         self._lines: list[ActivityLine] = []
         self._tools: dict[str, ActivityLine] = {}
@@ -356,6 +357,11 @@ class AgentMessageView(Vertical):
             )
             yield self._body
 
+    async def on_mount(self) -> None:
+        """Restore detached turn content when history is mounted again."""
+        if self._items and not self._body.children:
+            await self._body.mount_all(self._items)
+
     async def append_text(self, chunk: str) -> None:
         """Append model text, starting a new Markdown segment if needed."""
         if not chunk:
@@ -370,6 +376,7 @@ class AgentMessageView(Vertical):
             )
             await self._body.mount(segment)
             self._segments.append(segment)
+            self._items.append(segment)
             self._current_text = segment
         await self._current_text.append(chunk)
 
@@ -387,6 +394,7 @@ class AgentMessageView(Vertical):
             )
             await self._body.mount(line)
             self._lines.append(line)
+            self._items.append(line)
             self._current_thought = line
         self._current_thought.append_text(text)
 
@@ -413,6 +421,7 @@ class AgentMessageView(Vertical):
         )
         await self._body.mount(line)
         self._lines.append(line)
+        self._items.append(line)
         self._tools[call_id] = line
         if call is not None:
             self._tool_requests[call_id] = call
@@ -461,6 +470,7 @@ class AgentMessageView(Vertical):
         )
         await self._body.mount(line)
         self._lines.append(line)
+        self._items.append(line)
 
     async def finish(self) -> None:
         """Flush the current text segment and close the open thought."""

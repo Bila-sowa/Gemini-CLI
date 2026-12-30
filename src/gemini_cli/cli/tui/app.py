@@ -18,6 +18,7 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen, Screen
+from textual.widget import Widget
 from textual.widgets import Static, TextArea
 
 from gemini_cli.cli.command_arguments import (
@@ -89,6 +90,9 @@ STOP_PROMPT_PLACEHOLDER = "Gemini is responding — press Esc to stop"
 TOOLS_PROMPT_PLACEHOLDER = "Running tools — press Esc to stop after they finish"
 STOPPING_PROMPT_PLACEHOLDER = "Stopping…"
 STOPPING_TOOLS_PROMPT_PLACEHOLDER = "Stopping after the current tool finishes…"
+_MOUNTED_MESSAGE_LIMIT = 40
+_HISTORY_RESTORE_BATCH = 10
+_TAIL_THRESHOLD_ROWS = 2
 
 
 class _TuiChoiceProvider(ChoiceProvider):
@@ -315,6 +319,13 @@ class GeminiApp(App[None]):
         self._completion_index = 0
         self._suppressed_completion_text: str | None = None
         self.transcript: list[str] = []
+        self._message_views: list[Widget] = []
+        self._detached_messages: list[Widget] = []
+        self._mounted_message_limit = _MOUNTED_MESSAGE_LIMIT
+        self._history_restore_batch = _HISTORY_RESTORE_BATCH
+        self._restoring_history = False
+        self._follow_tail = True
+        self._scroll_pending = False
         self._chooser = _TuiChoiceProvider(self)
 
     @property
@@ -330,7 +341,7 @@ class GeminiApp(App[None]):
     def compose(self) -> ComposeResult:
         with ConversationView(
             id="conversation",
-            on_scroll=self._queue_sticky_status_update,
+            on_scroll=self._on_conversation_scroll,
         ):
             yield Logo()
             yield Static(id="status-spacer")
@@ -376,6 +387,68 @@ class GeminiApp(App[None]):
             self.call_after_refresh(self._position_completion_menu)
         if self._sticky_ready:
             self.call_after_refresh(self._position_sticky_status)
+
+    def _on_conversation_scroll(self) -> None:
+        """Track tail following and restore older messages at the top edge."""
+        conversation = self.query_one("#conversation", VerticalScroll)
+        self._follow_tail = (
+            conversation.scroll_y >= conversation.max_scroll_y - _TAIL_THRESHOLD_ROWS
+        )
+        self._queue_sticky_status_update()
+        if (
+            conversation.scroll_y <= 0
+            and self._detached_messages
+            and not self._restoring_history
+        ):
+            self.run_worker(
+                self._restore_older_messages(),
+                group="history-restore",
+                exclusive=True,
+            )
+
+    def _track_message(self, view: Widget) -> None:
+        """Keep the mounted transcript bounded without discarding history."""
+        self._message_views.append(view)
+        if len(self._message_views) <= self._mounted_message_limit:
+            return
+        oldest = self._message_views.pop(0)
+        self._detached_messages.append(oldest)
+        oldest.remove()
+
+    def _apply_history_theme(self, view: Widget) -> None:
+        """Bring a detached message up to date before restoring it."""
+        if isinstance(view, AgentMessageView | MarkdownMessageView):
+            view.apply_theme(self._theme)
+        elif isinstance(view, MessageView):
+            view.apply_theme(self._theme.muted)
+
+    async def _restore_older_messages(self) -> None:
+        """Mount one older batch while preserving the user's scroll anchor."""
+        if self._restoring_history or not self._detached_messages:
+            return
+        self._restoring_history = True
+        conversation = self.query_one("#conversation", VerticalScroll)
+        first = self._message_views[0] if self._message_views else None
+        old_anchor_y = first.region.y if first is not None else 0
+        old_scroll_y = conversation.scroll_y
+        batch = self._detached_messages[-self._history_restore_batch :]
+        try:
+            for view in batch:
+                self._apply_history_theme(view)
+            await conversation.mount_all(batch, before=first)
+            del self._detached_messages[-len(batch) :]
+            self._message_views[:0] = batch
+        except Exception:
+            self._restoring_history = False
+            raise
+
+        def restore_scroll() -> None:
+            added_height = (first.region.y - old_anchor_y) if first else 0
+            conversation.scroll_to(y=old_scroll_y + added_height, animate=False)
+            self._restoring_history = False
+            self._queue_sticky_status_update()
+
+        self.call_after_refresh(restore_scroll)
 
     def _queue_sticky_status_update(self) -> None:
         if self._sticky_ready:
@@ -592,6 +665,11 @@ class GeminiApp(App[None]):
             fullscreen=True,
         )
         if result.session_cleared:
+            self.workers.cancel_group(self, "history-restore")
+            self._message_views.clear()
+            self._detached_messages.clear()
+            self._restoring_history = False
+            self._follow_tail = True
             conversation = self.query_one("#conversation", VerticalScroll)
             await conversation.remove_children()
             logo = Logo()
@@ -667,6 +745,7 @@ class GeminiApp(App[None]):
         stopped = False
         try:
             await conversation.mount(view)
+            self._track_message(view)
             await conversation.mount(indicator)
             indicator.show()
             async for event in runner.events():
@@ -755,6 +834,7 @@ class GeminiApp(App[None]):
     def _new_message(self, prefix: str, prefix_style: str) -> MessageView:
         view = MessageView(prefix, prefix_style)
         self.query_one("#conversation", VerticalScroll).mount(view)
+        self._track_message(view)
         return view
 
     def _new_markdown_message(
@@ -775,6 +855,7 @@ class GeminiApp(App[None]):
             role=role,
         )
         self.query_one("#conversation", VerticalScroll).mount(view)
+        self._track_message(view)
         return view
 
     def _write_user(self, message: str) -> None:
@@ -804,7 +885,18 @@ class GeminiApp(App[None]):
         self._scroll_to_end()
 
     def _scroll_to_end(self) -> None:
-        self.query_one("#conversation", VerticalScroll).scroll_end(animate=False)
+        """Coalesce tail updates and leave manual history reading undisturbed."""
+        if not self._follow_tail or self._scroll_pending:
+            return
+        self._scroll_pending = True
+
+        def scroll() -> None:
+            self._scroll_pending = False
+            if self._follow_tail:
+                conversation = self.query_one("#conversation", VerticalScroll)
+                conversation.scroll_end(animate=False)
+
+        self.call_after_refresh(scroll)
 
     async def _refresh_messages(self) -> None:
         """Re-style existing messages so they follow the active theme."""

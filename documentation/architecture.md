@@ -224,7 +224,11 @@ The `cli` package is an adapter between users and the application core:
   `GEMINI_STATS_ENABLED`, so a disabled bar stays hidden on later launches
   and either control can re-enable it. `F1` opens command and shortcut help,
   `F3` or `/context` opens the workspace overlay, and `Esc` stops the active
-  turn outside modals;
+  turn outside modals. The DOM retains the latest 40 messages; scrolling to
+  the top restores batches of 10 immediately preceding messages with the same
+  views, themes, Markdown, activity details, and copy controls while preserving
+  the scroll anchor. Tail scrolling is coalesced per refresh and disabled while
+  the user reads older history; `/clear` drops both mounted and detached views;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews. File writes
   start with a neutral `write` summary and switch to `create` or `overwrite`

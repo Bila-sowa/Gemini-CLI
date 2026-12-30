@@ -158,6 +158,19 @@ async def test_agent_message_interleaves_text_and_activity() -> None:
         assert "after" in view.plain
         assert "search: https://example.com" in view.plain
 
+        await view.remove()
+        await pilot.pause()
+        app.mount(view)
+        await pilot.pause()
+        restored = list(view._body.children)
+        assert [type(child).__name__ for child in restored] == [
+            "MarkdownMessageView",
+            "ActivityLine",
+            "MarkdownMessageView",
+            "ActivityLine",
+        ]
+        assert "search: https://example.com" in view.plain
+
 
 async def test_tool_summaries_are_human_readable() -> None:
     view = AgentMessageView("✦: ", DEFAULT_THEME.assistant_color, theme=DEFAULT_THEME)
