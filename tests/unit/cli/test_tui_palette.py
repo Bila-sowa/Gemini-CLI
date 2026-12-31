@@ -223,5 +223,9 @@ async def test_palette_fits_compact_viewport() -> None:
         assert isinstance(app.screen, CommandPalette)
         assert app.screen.region.width <= app.size.width
         assert app.screen.region.height <= app.size.height
+        widgets = [app.screen, *app.screen.query("*")]
+        assert all(widget.styles.scrollbar_visibility == "hidden" for widget in widgets)
+        assert all(widget.styles.scrollbar_size_vertical == 0 for widget in widgets)
+        assert all(widget.styles.scrollbar_size_horizontal == 0 for widget in widgets)
         await pilot.press("escape")
         await pilot.pause()

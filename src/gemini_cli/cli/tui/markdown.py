@@ -283,8 +283,9 @@ class MarkdownMessageView(Vertical):
         background: transparent;
         overflow-x: auto;
         overflow-y: auto;
-        scrollbar-size-vertical: 1;
-        scrollbar-size-horizontal: 1;
+        scrollbar-size-vertical: 0;
+        scrollbar-size-horizontal: 0;
+        scrollbar-visibility: hidden;
     }
     MarkdownMessageView MarkdownFence Label {
         padding: 0 2;

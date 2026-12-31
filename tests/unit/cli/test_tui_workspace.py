@@ -252,6 +252,7 @@ async def test_history_is_bounded_and_restored_at_the_top() -> None:
             await pilot.pause()
             await pilot.pause()
             await pilot.pause()
+            await app.workers.wait_for_complete()
             assert len(app._detached_messages) == expected_detached
 
         conversation.scroll_to(y=0, animate=False)
@@ -291,6 +292,29 @@ async def test_scroll_to_end_is_coalesced_and_respects_manual_scrolling(
         app._scroll_to_end()
         await pilot.pause()
         assert calls == 1
+
+
+async def test_all_scrollbars_are_hidden_without_disabling_scrolling() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        for index in range(30):
+            app._write_info(f"history {index}")
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+
+        widgets = [app.screen, *app.screen.query("*")]
+        assert all(widget.styles.scrollbar_visibility == "hidden" for widget in widgets)
+        assert all(widget.styles.scrollbar_size_vertical == 0 for widget in widgets)
+        assert all(widget.styles.scrollbar_size_horizontal == 0 for widget in widgets)
+        assert conversation.show_vertical_scrollbar is True
+
+        conversation.scroll_to(y=10, animate=False)
+        await pilot.pause()
+        assert conversation.scroll_y > 0
 
 
 async def test_clear_remounts_logo_and_status_spacer_at_top() -> None:

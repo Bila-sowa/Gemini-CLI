@@ -2118,8 +2118,8 @@ Tests: `tests/unit/cli/test_repl.py` drives the app with Textual's
 breakpoints, resize behavior, and bounded modals;
 `tests/unit/cli/test_tui_workspace.py` covers the conversation-first shell,
 scrolling wordmark, sticky status bar, bounded history with ordered top-edge
-restoration, coalesced tail scrolling, `/clear` remounting, statistics-bar
-toggles, overlay panels, and focus restoration;
+restoration, coalesced tail scrolling, hidden scrollbars with working overflow,
+`/clear` remounting, statistics-bar toggles, overlay panels, and focus restoration;
 `tests/unit/cli/test_tui_composer.py` covers multiline submission, growth
 caps, compact sizing, and empty input;
 `tests/unit/cli/test_tui_autocomplete.py` covers pure completion candidates,

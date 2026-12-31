@@ -140,6 +140,10 @@ class GeminiApp(App[None]):
         background: $background;
         color: $text;
     }
+    * {
+        scrollbar-size: 0 0 !important;
+        scrollbar-visibility: hidden !important;
+    }
     #logo {
         width: 100%;
         height: 6;
@@ -168,7 +172,7 @@ class GeminiApp(App[None]):
         margin: 0 1;
         padding: 0;
         background: $background;
-        scrollbar-size: 1 1;
+        scrollbar-size: 0 0;
     }
     #waiting {
         height: 1;

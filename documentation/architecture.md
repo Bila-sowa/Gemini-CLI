@@ -228,7 +228,10 @@ The `cli` package is an adapter between users and the application core:
   the top restores batches of 10 immediately preceding messages with the same
   views, themes, Markdown, activity details, and copy controls while preserving
   the scroll anchor. Tail scrolling is coalesced per refresh and disabled while
-  the user reads older history; `/clear` drops both mounted and detached views;
+  the user reads older history; `/clear` drops both mounted and detached views.
+  All TUI scrollbars use hidden visibility and zero-width/height gutters on
+  both axes, while overflow containers retain mouse, keyboard, trackpad, and
+  programmatic scrolling, including horizontal code-block scrolling;
 - `tui/activity.py` renders inline collapsible activity lines with thoughts,
   tool calls, web fetches, statuses, and bounded output previews. File writes
   start with a neutral `write` summary and switch to `create` or `overwrite`

@@ -188,6 +188,30 @@ async def test_markdown_spacing_keeps_quotes_centered_and_lists_compact() -> Non
         assert markdown.styles.padding.right == 2
 
 
+async def test_code_scrollbar_is_hidden_but_horizontal_scrolling_works() -> None:
+    from textual.containers import VerticalScroll
+
+    from gemini_cli.cli.tui.app import GeminiApp
+    from tests.unit.cli.test_repl import FakeRuntime
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        await pilot.pause()
+        app._write_assistant(f"```python\nprint('{'x' * 200}')\n```")
+        await pilot.pause()
+        body = app.query_one(".fence-body", VerticalScroll)
+
+        assert body.styles.scrollbar_visibility == "hidden"
+        assert body.styles.scrollbar_size_vertical == 0
+        assert body.styles.scrollbar_size_horizontal == 0
+        assert body.show_horizontal_scrollbar is True
+
+        body.scroll_to(x=10, animate=False)
+        await pilot.pause()
+        assert body.scroll_x > 0
+
+
 async def test_prefix_does_not_add_extra_horizontal_padding() -> None:
     app = MarkdownApp("hello")
 
