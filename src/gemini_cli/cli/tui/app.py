@@ -459,28 +459,29 @@ class GeminiApp(App[None]):
         if self._restoring_history or not self._detached_messages:
             return
         self._restoring_history = True
-        conversation = self.query_one("#conversation", VerticalScroll)
-        first = self._message_views[0] if self._message_views else None
-        old_anchor_y = first.region.y if first is not None else 0
-        old_scroll_y = conversation.scroll_y
-        batch = self._detached_messages[-self._history_restore_batch :]
         try:
+            conversation = self.query_one("#conversation", VerticalScroll)
+            first = self._message_views[0] if self._message_views else None
+            old_anchor_y = first.region.y if first is not None else 0
+            old_scroll_y = conversation.scroll_y
+            batch = self._detached_messages[-self._history_restore_batch :]
             for view in batch:
                 self._apply_history_theme(view)
             await conversation.mount_all(batch, before=first)
             del self._detached_messages[-len(batch) :]
             self._message_views[:0] = batch
-        except Exception:
-            self._restoring_history = False
-            raise
-
-        def restore_scroll() -> None:
-            added_height = (first.region.y - old_anchor_y) if first else 0
-            conversation.scroll_to(y=old_scroll_y + added_height, animate=False)
-            self._restoring_history = False
+            # Wait for layout before measuring the restored height so the
+            # scroll correction completes before this worker reports done.
+            await conversation.wait_for_refresh()
+            if first is not None and conversation.scroll_y == old_scroll_y:
+                added_height = first.region.y - old_anchor_y
+                conversation.scroll_to(
+                    y=old_scroll_y + added_height,
+                    animate=False,
+                )
             self._queue_sticky_status_update()
-
-        self.call_after_refresh(restore_scroll)
+        finally:
+            self._restoring_history = False
 
     def _queue_sticky_status_update(self) -> None:
         if self._sticky_ready:

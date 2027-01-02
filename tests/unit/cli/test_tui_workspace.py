@@ -254,6 +254,7 @@ async def test_history_is_bounded_and_restored_at_the_top() -> None:
             await pilot.pause()
             await app.workers.wait_for_complete()
             assert len(app._detached_messages) == expected_detached
+            assert conversation.scroll_y > 0
 
         conversation.scroll_to(y=0, animate=False)
         await pilot.pause()
