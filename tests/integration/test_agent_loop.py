@@ -160,6 +160,88 @@ async def test_truncated_response_is_continued(tmp_path: Path) -> None:
     assert harness.session.total_output_tokens == 10
 
 
+async def test_truncated_tool_call_is_not_executed_and_is_continued(
+    tmp_path: Path,
+) -> None:
+    tool = FakeTool()
+    call = make_call()
+    truncated_tool_response = [
+        StreamEvent("text_delta", data="partial "),
+        StreamEvent("tool_call_delta", data=call),
+        StreamEvent(
+            "done",
+            data="fake-model",
+            metadata={"finish_reason": "length"},
+        ),
+    ]
+    harness = build_harness(
+        tmp_path,
+        [truncated_tool_response, text_response("continued", finish_reason="stop")],
+        tools=[tool],
+    )
+
+    events = await collect(harness)
+
+    assert event_types(events) == [
+        AgentEventType.TEXT_CHUNK,
+        AgentEventType.TOOL_CALL_START,
+        AgentEventType.TOOL_CALL_END,
+        AgentEventType.TEXT_CHUNK,
+        AgentEventType.DONE,
+    ]
+    end = events[2]
+    assert end.metadata is not None
+    assert end.metadata["status"] == "error"
+    assert isinstance(end.data, ToolResult)
+    assert end.data.success is False
+    assert "truncated" in (end.data.error or "")
+    assert tool.calls == []
+    assert len(harness.client.calls) == 2
+    assert [message.role for message in harness.session.messages] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert harness.session.messages[1].content == "partial "
+    assert harness.session.messages[1].tool_calls == ()
+    assert "cut off" in harness.session.messages[2].content
+    assert harness.session.messages[-1].content == "continued"
+    assert harness.session.iteration_count == 2
+
+
+async def test_repeated_truncated_tool_call_fails_without_execution(
+    tmp_path: Path,
+) -> None:
+    tool = FakeTool()
+    call = make_call()
+    truncated_tool_response = [
+        StreamEvent("tool_call_delta", data=call),
+        StreamEvent(
+            "done",
+            data="fake-model",
+            metadata={"finish_reason": "max_tokens"},
+        ),
+    ]
+    harness = build_harness(
+        tmp_path,
+        [list(truncated_tool_response) for _ in range(3)],
+        tools=[tool],
+    )
+
+    events = await collect(harness)
+
+    assert [event.event_type for event in events].count(AgentEventType.ERROR) == 1
+    assert any(
+        event.event_type is AgentEventType.ERROR and "truncated" in event.data
+        for event in events
+    )
+    assert events[-1].event_type is AgentEventType.DONE
+    assert tool.calls == []
+    assert [message.role for message in harness.session.messages] == ["user"]
+    assert harness.session.iteration_count == 3
+
+
 async def test_empty_response_is_retried_without_polluting_history(
     tmp_path: Path,
 ) -> None:

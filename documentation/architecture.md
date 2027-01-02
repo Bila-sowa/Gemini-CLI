@@ -525,8 +525,11 @@ once; the clients never replay a failed stream, because that would duplicate
 emitted text. Both streaming clients preserve the provider's `finish_reason` on
 the terminal event. The agent makes at most two recovery requests for empty
 responses and continues truncated text with an internal continuation message;
-a normal text answer still ends the turn immediately, and exhausted recovery
-produces an explicit error instead of a silent successful completion.
+tool calls from a truncated response are never dispatched (announced calls are
+closed with an error) and the response is continued or reported after the
+retry bound. A normal text answer still ends the turn immediately, and
+exhausted recovery produces an explicit error instead of a silent successful
+completion.
 
 `thinking_level` is a global setting, independent of the assistant role.
 `auto` leaves the provider default untouched; an explicit level is sent as

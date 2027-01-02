@@ -62,6 +62,9 @@ logger = logging.getLogger(__name__)
 MAX_ERROR_CHARS = 2_000
 MAX_INCOMPLETE_RESPONSE_RETRIES = 2
 _TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens"})
+_TRUNCATED_TOOL_ERROR = (
+    "Tool call was not executed because the model response was truncated."
+)
 _CONTINUATION_MESSAGE = (
     "Your previous response was cut off by the output token limit. "
     "Continue from where it stopped and complete the original request."
@@ -294,12 +297,26 @@ class Agent:
 
                 text = "".join(text_parts)
                 truncated = finish_reason in _TRUNCATED_FINISH_REASONS
-                incomplete = not calls and (truncated or not text.strip())
+                incomplete = truncated or (not calls and not text.strip())
                 session.update_usage(usage)
                 session.record_iteration()
                 turn_iterations += 1
 
                 if incomplete:
+                    if truncated and calls:
+                        # Never dispatch a tool call from a response cut off by
+                        # the output limit; its arguments may be incomplete.
+                        truncated_result = ToolResult(
+                            success=False,
+                            output="",
+                            error=_TRUNCATED_TOOL_ERROR,
+                        )
+                        for call in calls:
+                            yield tool_call_end(
+                                call,
+                                truncated_result,
+                                status="error",
+                            )
                     if incomplete_responses < MAX_INCOMPLETE_RESPONSE_RETRIES:
                         incomplete_responses += 1
                         if text:
