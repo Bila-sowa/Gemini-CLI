@@ -486,22 +486,28 @@ class GeminiApp(App[None]):
             await conversation.mount_all(batch, before=first)
             del self._detached_messages[-len(batch) :]
             self._message_views[:0] = batch
-            restored = asyncio.Event()
-
-            def restore_scroll() -> None:
-                if first is not None and conversation.scroll_y == old_scroll_y:
-                    added_height = (
-                        conversation.virtual_size.height - old_content_height
-                    )
-                    conversation.scroll_to(
-                        y=old_scroll_y + max(0, added_height),
-                        animate=False,
-                    )
-                self._queue_sticky_status_update()
-                restored.set()
-
-            self.call_after_refresh(restore_scroll)
-            await restored.wait()
+            # Restored Markdown views finish layout over more than one refresh.
+            # Wait for the content height to settle before measuring it so the
+            # scroll correction is deterministic across Python/Textual timings.
+            previous_height = conversation.virtual_size.height
+            stable_checks = 0
+            for _ in range(12):
+                await conversation.wait_for_refresh()
+                height = conversation.virtual_size.height
+                if height == previous_height:
+                    stable_checks += 1
+                    if stable_checks >= 3:
+                        break
+                else:
+                    previous_height = height
+                    stable_checks = 0
+            if first is not None and conversation.scroll_y == old_scroll_y:
+                added_height = conversation.virtual_size.height - old_content_height
+                conversation.scroll_to(
+                    y=old_scroll_y + max(0, added_height),
+                    animate=False,
+                )
+            self._queue_sticky_status_update()
         finally:
             self._restoring_history = False
 
