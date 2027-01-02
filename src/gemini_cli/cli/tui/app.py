@@ -403,13 +403,16 @@ class GeminiApp(App[None]):
     def _apply_viewport_layout(self, width: int, height: int) -> None:
         layout = viewport_layout(width, height)
         self._compact = layout.compact
-        screen = self.screen
-        screen.set_class(layout.compact, "compact")
-        screen.set_class(not layout.show_logo, "hide-logo")
-        screen.set_class(
+        base = self.default_screen
+        base.set_class(layout.compact, "compact")
+        base.set_class(not layout.show_logo, "hide-logo")
+        base.set_class(
             not self.runtime.settings.stats_enabled,
             "hide-stats",
         )
+        for screen in self.screen_stack:
+            if screen is not base:
+                screen.set_class(layout.compact, "compact")
         self.query_one(StatusBar).set_compact(layout.compact)
         if self._completion_candidates:
             self._refresh_completions()
@@ -956,7 +959,7 @@ class GeminiApp(App[None]):
 
     def _prepare_modal(self, screen: ModalScreen[Any]) -> None:
         """Copy the active viewport classes onto a modal before mounting it."""
-        screen.set_class(self.screen.has_class("compact"), "compact")
+        screen.set_class(self._compact, "compact")
 
     def _show_modal(self, screen: ModalScreen[Any]) -> None:
         self._hide_completions()

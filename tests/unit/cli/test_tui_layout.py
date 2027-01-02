@@ -115,6 +115,32 @@ async def test_resize_updates_compact_layout() -> None:
         assert logo.display is True
 
 
+async def test_resize_while_modal_is_open_updates_base_layout() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.press("f3")
+        await pilot.pause()
+        assert isinstance(app.screen, PanelScreen)
+        assert "compact" not in app.screen.classes
+
+        await pilot.resize_terminal(60, 20)
+        await pilot.pause()
+        assert isinstance(app.screen, PanelScreen)
+        assert "compact" in app.screen.classes
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert "compact" in app.screen.classes
+        assert "hide-logo" in app.screen.classes
+        assert app.query_one(StatusBar).compact is True
+        assert app.query_one(Logo).display is False
+
+
 async def test_compact_workspace_panel_stays_within_viewport() -> None:
     from gemini_cli.cli.tui.app import GeminiApp
     from gemini_cli.cli.tui.composer import TuiComposer
