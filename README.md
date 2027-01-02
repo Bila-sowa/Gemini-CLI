@@ -175,7 +175,8 @@ demand. In the full-screen TUI, `F1` opens the command and shortcut help and
 theme, and shortcuts. Tool activity uses tighter vertical spacing, and speaker
 prefixes add no extra horizontal padding before message text. Long sessions
 keep only recent messages mounted and restore older batches when you scroll to
-the top, preserving the full transcript while keeping input responsive. Routine
+the top, re-trimming them when you return to the latest messages while keeping
+the full transcript and input responsive. Routine
 setting changes update the status bar or workspace without adding success
 notices to the transcript; errors and actionable warnings remain visible.
 Scrollbars are hidden on both axes without disabling mouse, keyboard, trackpad,

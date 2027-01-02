@@ -227,8 +227,10 @@ The `cli` package is an adapter between users and the application core:
   turn outside modals. The DOM retains the latest 40 messages; scrolling to
   the top restores batches of 10 immediately preceding messages with the same
   views, themes, Markdown, activity details, and copy controls while preserving
-  the scroll anchor. Tail scrolling is coalesced per refresh and disabled while
-  the user reads older history; `/clear` drops both mounted and detached views.
+  the scroll anchor. Returning to the tail or appending new messages re-trims
+  mounted views back to the limit. Tail scrolling is coalesced per refresh and
+  disabled while the user reads older history; `/clear` drops both mounted and
+  detached views.
   All TUI scrollbars use hidden visibility and zero-width/height gutters on
   both axes, while overflow containers retain mouse, keyboard, trackpad, and
   programmatic scrolling, including horizontal code-block scrolling;

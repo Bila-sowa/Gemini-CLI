@@ -426,9 +426,19 @@ class GeminiApp(App[None]):
         self._follow_tail = (
             conversation.scroll_y >= conversation.max_scroll_y - _TAIL_THRESHOLD_ROWS
         )
+        trimmed = False
+        if (
+            self._follow_tail
+            and len(self._message_views) > self._mounted_message_limit
+            and not self._restoring_history
+        ):
+            trimmed = self._trim_mounted_history() > 0
+            if trimmed:
+                self._scroll_to_end()
         self._queue_sticky_status_update()
         if (
-            conversation.scroll_y <= 0
+            not trimmed
+            and conversation.scroll_y <= 0
             and self._detached_messages
             and not self._restoring_history
         ):
@@ -438,14 +448,20 @@ class GeminiApp(App[None]):
                 exclusive=True,
             )
 
+    def _trim_mounted_history(self) -> int:
+        """Detach the oldest mounted messages back down to the limit."""
+        removed = 0
+        while len(self._message_views) > self._mounted_message_limit:
+            oldest = self._message_views.pop(0)
+            self._detached_messages.append(oldest)
+            oldest.remove()
+            removed += 1
+        return removed
+
     def _track_message(self, view: Widget) -> None:
         """Keep the mounted transcript bounded without discarding history."""
         self._message_views.append(view)
-        if len(self._message_views) <= self._mounted_message_limit:
-            return
-        oldest = self._message_views.pop(0)
-        self._detached_messages.append(oldest)
-        oldest.remove()
+        self._trim_mounted_history()
 
     def _apply_history_theme(self, view: Widget) -> None:
         """Bring a detached message up to date before restoring it."""
@@ -462,7 +478,7 @@ class GeminiApp(App[None]):
         try:
             conversation = self.query_one("#conversation", VerticalScroll)
             first = self._message_views[0] if self._message_views else None
-            old_anchor_y = first.region.y if first is not None else 0
+            old_content_height = conversation.virtual_size.height
             old_scroll_y = conversation.scroll_y
             batch = self._detached_messages[-self._history_restore_batch :]
             for view in batch:
@@ -470,16 +486,22 @@ class GeminiApp(App[None]):
             await conversation.mount_all(batch, before=first)
             del self._detached_messages[-len(batch) :]
             self._message_views[:0] = batch
-            # Wait for layout before measuring the restored height so the
-            # scroll correction completes before this worker reports done.
-            await conversation.wait_for_refresh()
-            if first is not None and conversation.scroll_y == old_scroll_y:
-                added_height = first.region.y - old_anchor_y
-                conversation.scroll_to(
-                    y=old_scroll_y + added_height,
-                    animate=False,
-                )
-            self._queue_sticky_status_update()
+            restored = asyncio.Event()
+
+            def restore_scroll() -> None:
+                if first is not None and conversation.scroll_y == old_scroll_y:
+                    added_height = (
+                        conversation.virtual_size.height - old_content_height
+                    )
+                    conversation.scroll_to(
+                        y=old_scroll_y + max(0, added_height),
+                        animate=False,
+                    )
+                self._queue_sticky_status_update()
+                restored.set()
+
+            self.call_after_refresh(restore_scroll)
+            await restored.wait()
         finally:
             self._restoring_history = False
 

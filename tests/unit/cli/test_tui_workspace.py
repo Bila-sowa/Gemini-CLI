@@ -267,6 +267,68 @@ async def test_history_is_bounded_and_restored_at_the_top() -> None:
         assert app.transcript == transcript
 
 
+async def test_returning_to_tail_trims_restored_history() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+    app._mounted_message_limit = 4
+    app._history_restore_batch = 2
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        for index in range(6):
+            details = "\n\n".join(f"detail {line}" for line in range(20))
+            app._write_user(f"message {index}\n\n{details}")
+        await pilot.pause()
+        transcript = list(app.transcript)
+        conversation = app.query_one("#conversation")
+
+        for _ in range(3):
+            conversation.scroll_to(y=0, animate=False)
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        assert len(app._message_views) == 7
+        assert not app._detached_messages
+
+        conversation.scroll_end(animate=False)
+        await pilot.pause()
+        await pilot.pause()
+
+        assert len(app._message_views) == 4
+        assert len(app._detached_messages) == 3
+        assert app.transcript == transcript
+
+
+async def test_new_message_after_restore_reapplies_mounted_limit() -> None:
+    from gemini_cli.cli.tui.app import GeminiApp
+
+    app = GeminiApp(FakeRuntime())
+    app._mounted_message_limit = 4
+    app._history_restore_batch = 2
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        for index in range(6):
+            details = "\n\n".join(f"detail {line}" for line in range(20))
+            app._write_user(f"message {index}\n\n{details}")
+        await pilot.pause()
+        conversation = app.query_one("#conversation")
+
+        for _ in range(3):
+            conversation.scroll_to(y=0, animate=False)
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        assert len(app._message_views) == 7
+
+        app._write_user("fresh message")
+        await pilot.pause()
+
+        assert len(app._message_views) == 4
+        assert len(app._detached_messages) == 4
+
+
 async def test_scroll_to_end_is_coalesced_and_respects_manual_scrolling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
